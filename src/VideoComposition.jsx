@@ -9,7 +9,7 @@ import {
   Easing
 } from 'remotion';
 
-function Character({ character, frame, index, sceneFrame, action }) {
+function Character({ character, frame, index, sceneFrame, action, talking }) {
   const hairColors = {
     Preto: '#17151c',
     Castanho: '#59351f',
@@ -36,7 +36,11 @@ function Character({ character, frame, index, sceneFrame, action }) {
   const skin = character.skin || '#c68658';
   const hair = hairColors[character.hair] || hairColors.Preto;
   const outfit = clothes[character.outfit] || clothes.Casual;
-  const mouth = mouths[character.expression] || mouths.Feliz;
+
+  const speaking = talking && Math.sin(frame * 0.8 + index) > -0.25;
+  const mouth = speaking
+    ? `M 85 119 Q 100 ${125 + Math.abs(Math.sin(frame * 0.8)) * 13} 115 119`
+    : mouths[character.expression] || mouths.Feliz;
 
   const step = Math.sin(frame / 5 + index * Math.PI);
   const running = action === 'correr';
@@ -56,7 +60,7 @@ function Character({ character, frame, index, sceneFrame, action }) {
       ? -145 + Math.sin(frame / 5) * 12
       : running || walking
         ? step * (running ? 38 : 24)
-        : action === 'conversar'
+        : action === 'conversar' || talking
           ? Math.sin(frame / 7 + index) * 35
           : Math.sin(frame / 18 + index) * 12;
 
@@ -66,7 +70,7 @@ function Character({ character, frame, index, sceneFrame, action }) {
       ? 145 - Math.sin(frame / 5) * 12
       : running || walking
         ? -step * (running ? 38 : 24)
-        : action === 'conversar'
+        : action === 'conversar' || talking
           ? -Math.sin(frame / 7 + index) * 35
           : Math.sin(frame / 18 + index + 2) * 12;
 
@@ -106,7 +110,6 @@ function Character({ character, frame, index, sceneFrame, action }) {
             <stop offset="0%" stopColor={skin} />
             <stop offset="100%" stopColor="#80513b" />
           </linearGradient>
-
           <linearGradient id={`clothes-${index}`} x1="0" x2="1">
             <stop offset="0%" stopColor={outfit} />
             <stop offset="100%" stopColor="#17213b" />
@@ -115,7 +118,6 @@ function Character({ character, frame, index, sceneFrame, action }) {
 
         <ellipse cx="100" cy="275" rx="65" ry="10" fill="#000" opacity=".3" />
 
-        {/* Pernas */}
         <g transform={`rotate(${legLeft} 85 220)`}>
           <path d="M 85 215 L 78 267" stroke="#26334b" strokeWidth="19" strokeLinecap="round" />
           <path d="M 78 267 L 62 271" stroke="#f2f2f2" strokeWidth="13" strokeLinecap="round" />
@@ -126,38 +128,22 @@ function Character({ character, frame, index, sceneFrame, action }) {
           <path d="M 122 267 L 138 271" stroke="#f2f2f2" strokeWidth="13" strokeLinecap="round" />
         </g>
 
-        {/* Corpo */}
         <path
           d="M 25 255 Q 30 174 100 168 Q 170 174 175 255 Z"
           fill={is3D ? `url(#clothes-${index})` : outfit}
         />
 
-        {/* Braço esquerdo */}
         <g transform={`rotate(${armLeft} 42 184)`}>
-          <path
-            d="M 42 184 Q 20 207 25 238"
-            stroke={skin}
-            strokeWidth="18"
-            strokeLinecap="round"
-            fill="none"
-          />
+          <path d="M 42 184 Q 20 207 25 238" stroke={skin} strokeWidth="18" strokeLinecap="round" fill="none" />
           <circle cx="25" cy="238" r="9" fill={skin} />
         </g>
 
-        {/* Braço direito */}
         <g transform={`rotate(${armRight} 158 184)`}>
-          <path
-            d="M 158 184 Q 180 207 175 238"
-            stroke={skin}
-            strokeWidth="18"
-            strokeLinecap="round"
-            fill="none"
-          />
+          <path d="M 158 184 Q 180 207 175 238" stroke={skin} strokeWidth="18" strokeLinecap="round" fill="none" />
           <circle cx="175" cy="238" r="9" fill={skin} />
         </g>
 
         <rect x="85" y="148" width="30" height="35" rx="12" fill={skin} />
-
         <ellipse cx="54" cy="100" rx="12" ry="19" fill={skin} />
         <ellipse cx="146" cy="100" rx="12" ry="19" fill={skin} />
 
@@ -170,22 +156,26 @@ function Character({ character, frame, index, sceneFrame, action }) {
         />
 
         <path
-          d="M 52 91 Q 42 25 100 30 Q 158 25 148 91
-             Q 137 63 121 66 Q 94 45 74 70 Q 60 73 52 91 Z"
+          d="M 52 91 Q 42 25 100 30 Q 158 25 148 91 Q 137 63 121 66 Q 94 45 74 70 Q 60 73 52 91 Z"
           fill={hair}
         />
 
         <ellipse cx="82" cy="99" rx="5" ry="7" fill="#171717" />
         <ellipse cx="118" cy="99" rx="5" ry="7" fill="#171717" />
-
         <circle cx="84" cy="97" r="1.7" fill="white" />
         <circle cx="120" cy="97" r="1.7" fill="white" />
 
         <path d="M 72 87 Q 82 80 91 87" stroke="#39251e" strokeWidth="3" fill="none" />
         <path d="M 109 87 Q 119 80 128 87" stroke="#39251e" strokeWidth="3" fill="none" />
-
         <path d="M 100 101 L 95 113 Q 100 117 105 113" stroke="#875c48" strokeWidth="2" fill="none" />
-        <path d={mouth} stroke="#762f38" strokeWidth="3" strokeLinecap="round" fill="none" />
+
+        <path
+          d={mouth}
+          stroke="#762f38"
+          strokeWidth="3"
+          strokeLinecap="round"
+          fill={speaking ? '#762f38' : 'none'}
+        />
 
         {is3D && (
           <ellipse cx="78" cy="75" rx="12" ry="5" fill="white" opacity=".18" />
@@ -232,12 +222,16 @@ export default function VideoComposition({
     activeScene?.dialogue
   ].join(' ').toLowerCase();
 
+  const talking = Boolean(activeScene?.dialogue);
+
   const action = activeScene?.action ||
     (/correndo|correr|fugindo/.test(sceneText)
       ? 'correr'
       : /andando|caminhando/.test(sceneText)
         ? 'andar'
-        : 'parado');
+        : talking
+          ? 'conversar'
+          : 'parado');
 
   const fadeIn = interpolate(
     sceneFrame,
@@ -353,6 +347,7 @@ export default function VideoComposition({
               index={index}
               sceneFrame={sceneFrame}
               action={action}
+              talking={talking}
             />
           ))}
         </div>
