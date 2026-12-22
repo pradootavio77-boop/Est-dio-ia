@@ -129,14 +129,19 @@ export default function VideoComposition({
   const { fps } = useVideoConfig();
 
   const entrance = interpolate(
-    frame,
-    [0, Math.max(1, fps * 0.8)],
+    frame % (fps * 5),
+    [0, Math.max(1, fps * 0.7)],
     [0, 1],
     { extrapolateRight: 'clamp' }
   );
 
+  const sceneIndex = Math.min(
+    scenes.length - 1,
+    Math.floor(frame / (fps * 5))
+  );
+
   const activeScene = scenes.length > 0
-    ? scenes[Math.floor(frame / (fps * 5)) % scenes.length]
+    ? scenes[Math.max(0, sceneIndex)]
     : null;
 
   return (
@@ -163,7 +168,8 @@ export default function VideoComposition({
         fontSize: 64,
         fontWeight: 900,
         textAlign: 'center',
-        opacity: entrance
+        opacity: entrance,
+        textShadow: '0 4px 15px #000'
       }}>
         {activeScene?.name || title}
       </div>
@@ -173,7 +179,7 @@ export default function VideoComposition({
         justifyContent: 'center',
         alignItems: 'center',
         gap: 35,
-        marginTop: 100,
+        marginTop: 80,
         opacity: entrance,
         transform: `scale(${0.95 + entrance * 0.05})`
       }}>
@@ -190,13 +196,47 @@ export default function VideoComposition({
       {activeScene?.description && (
         <div style={{
           position: 'absolute',
-          bottom: 90,
+          bottom: 190,
           color: 'white',
           fontSize: 30,
           textAlign: 'center',
-          width: '85%'
+          width: '85%',
+          opacity: entrance,
+          textShadow: '0 2px 8px #000'
         }}>
           {activeScene.description}
+        </div>
+      )}
+
+      {activeScene?.dialogue && (
+        <div style={{
+          position: 'absolute',
+          bottom: 55,
+          left: '8%',
+          width: '84%',
+          boxSizing: 'border-box',
+          padding: '22px 30px',
+          borderRadius: 24,
+          background: 'rgba(5, 10, 25, 0.88)',
+          border: '2px solid rgba(255,255,255,0.35)',
+          color: 'white',
+          fontSize: 32,
+          fontWeight: 'bold',
+          textAlign: 'center',
+          opacity: entrance
+        }}>
+          💬 {activeScene.dialogue}
+        </div>
+      )}
+
+      {!activeScene && (
+        <div style={{
+          position: 'absolute',
+          bottom: 90,
+          color: 'white',
+          fontSize: 30
+        }}>
+          {title}
         </div>
       )}
     </AbsoluteFill>
