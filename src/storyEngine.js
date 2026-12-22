@@ -111,7 +111,8 @@ function escolher(lista) {
 export function generateStory({
   idea,
   characters = [],
-  genre = "Aventura"
+  genre = "Aventura",
+  sceneCount = 5
 }) {
   const tema = idea?.trim() || "Uma aventura inesperada";
   const protagonista = characters[0]?.name || "Alex";
@@ -119,43 +120,78 @@ export function generateStory({
 
   const modelo = modelos[genre] || modelos.Aventura;
 
-  const começo = escolher(modelo.começos);
-  const desafio = escolher(modelo.desafios);
-  const final = escolher(modelo.finais);
+  const quantidade = [5, 8, 10].includes(Number(sceneCount))
+    ? Number(sceneCount)
+    : 5;
 
-  const cenas = [
+  const cenasBase = [
     {
-      name: "Tudo começa",
-      description: `${protagonista} está vivendo um dia comum quando tudo muda: ${tema}. ${começo}`,
+      name: "O começo",
+      description: `${protagonista} está vivendo um dia comum quando tudo muda: ${tema}. ${escolher(modelo.começos)}`,
       dialogue: `${protagonista}: Eu não esperava que isso fosse acontecer!`,
       action: "reagir",
       background: "#172554"
     },
     {
-      name: "Uma descoberta",
-      description: `${protagonista} encontra uma pista importante e aponta para ela. ${desafio}`,
-      dialogue: `${protagonista}: Espere! Acho que descobri alguma coisa!`,
+      name: "A primeira pista",
+      description: `${protagonista} encontra uma pista misteriosa e percebe que precisa investigar.`,
+      dialogue: `${protagonista}: Isso não pode ser uma coincidência!`,
       action: "apontar",
       background: "#312e81"
     },
     {
       name: "Uma ajuda inesperada",
-      description: `${segundo} aparece e começa a conversar com ${protagonista}. Juntos, eles tentam encontrar uma solução.`,
-      dialogue: `${segundo}: Calma! Vamos resolver isso juntos!`,
+      description: `${segundo} aparece e decide ajudar ${protagonista} a descobrir o que está acontecendo.`,
+      dialogue: `${segundo}: Vamos descobrir isso juntos!`,
       action: "conversar",
       background: "#164e63"
     },
     {
-      name: "O momento decisivo",
-      description: `${protagonista} e ${segundo} enfrentam o momento mais importante da aventura. Eles precisam agir rapidamente!`,
-      dialogue: `${protagonista}: Agora é a nossa chance! ${segundo}: Vamos!`,
-      action: "correr",
-      background: "#7c2d12"
+      name: "O primeiro obstáculo",
+      description: `${escolher(modelo.desafios)} Os personagens precisam encontrar uma saída.`,
+      dialogue: `${protagonista}: Precisamos pensar rápido!`,
+      action: "reagir",
+      background: "#713f12"
     },
     {
-      name: "O grande final",
-      description: `${final} ${protagonista} e ${segundo} comemoram o resultado dessa jornada.`,
-      dialogue: `${protagonista}: Conseguimos! ${segundo}: Essa história ainda vai render muitas aventuras!`,
+      name: "Uma nova descoberta",
+      description: `${protagonista} e ${segundo} descobrem uma informação que muda tudo.`,
+      dialogue: `${segundo}: Agora tudo começa a fazer sentido!`,
+      action: "apontar",
+      background: "#4338ca"
+    },
+    {
+      name: "A grande ameaça",
+      description: `Um novo problema aparece e coloca todo o plano em risco. Os amigos precisam agir juntos.`,
+      dialogue: `${protagonista}: Não podemos desistir agora!`,
+      action: "correr",
+      background: "#7f1d1d"
+    },
+    {
+      name: "O momento decisivo",
+      description: `Chegou a hora de enfrentar o maior desafio. ${protagonista} e ${segundo} unem forças.`,
+      dialogue: `${segundo}: Estou com você! Vamos conseguir!`,
+      action: "correr",
+      background: "#9a3412"
+    },
+    {
+      name: "A grande vitória",
+      description: `${escolher(modelo.finais)} Os personagens finalmente conseguem superar o desafio.`,
+      dialogue: `${protagonista}: Conseguimos!`,
+      action: "comemorar",
+      background: "#14532d"
+    },
+    {
+      name: "Uma última surpresa",
+      description: `Quando tudo parece resolvido, uma nova pista aparece e deixa uma pergunta no ar.`,
+      dialogue: `${segundo}: Acho que essa aventura ainda não acabou...`,
+      action: "reagir",
+      background: "#164e63"
+    },
+    {
+      name: "O encerramento",
+      description: `${protagonista} e ${segundo} olham para trás e percebem tudo o que aprenderam durante essa jornada.`,
+      dialogue: `${protagonista}: Essa foi uma história inesquecível!`,
       action: "comemorar",
       background: "#14532d"
     }
@@ -164,7 +200,7 @@ export function generateStory({
   return {
     title: tema,
     genre,
-    scenes: cenas.map((scene, index) => ({
+    scenes: cenasBase.slice(0, quantidade).map((scene, index) => ({
       ...scene,
       id: `scene-${index + 1}`,
       durationInSeconds: 5
