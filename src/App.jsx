@@ -5,6 +5,99 @@ import CharacterCreator from './CharacterCreator.jsx';
 import VideoComposition from './VideoComposition.jsx';
 import { generateStory } from './storyEngine.js';
 
+const FPS = 30;
+const DURACAO_MINIMA_CENA = 5;
+const LIMITE_TEXTO_AUDIO = 900;
+
+function dividirTexto(texto, limite = LIMITE_TEXTO_AUDIO) {
+  const palavras = String(texto || '').trim().split(/\s+/);
+  const partes = [];
+  let parteAtual = '';
+
+  for (const palavra of palavras) {
+    if (!palavra) continue;
+
+    if (palavra.length > limite) {
+      if (parteAtual) {
+        partes.push(parteAtual);
+        parteAtual = '';
+      }
+
+      for (let i = 0; i < palavra.length; i += limite) {
+        partes.push(palavra.slice(i, i + limite));
+      }
+
+      continue;
+    }
+
+    const tentativa = parteAtual
+      ? `${parteAtual} ${palavra}`
+      : palavra;
+
+    if (tentativa.length > limite) {
+      if (parteAtual) partes.push(parteAtual);
+      parteAtual = palavra;
+    } else {
+      parteAtual = tentativa;
+    }
+  }
+
+  if (parteAtual) partes.push(parteAtual);
+
+  return partes;
+}
+
+function medirDuracaoAudio(src) {
+  return new Promise((resolve, reject) => {
+    const audio = new Audio();
+
+    let finalizado = false;
+
+    const limpar = () => {
+      audio.onloadedmetadata = null;
+      audio.onerror = null;
+      audio.src = '';
+    };
+
+    const concluir = (erro, duracao) => {
+      if (finalizado) return;
+      finalizado = true;
+      limpar();
+
+      if (erro) {
+        reject(erro);
+      } else {
+        resolve(duracao);
+      }
+    };
+
+    const limite = setTimeout(() => {
+      concluir(new Error('Demorou para carregar a duração do áudio.'));
+    }, 60000);
+
+    audio.preload = 'metadata';
+
+    audio.onloadedmetadata = () => {
+      clearTimeout(limite);
+
+      if (!Number.isFinite(audio.duration) || audio.duration <= 0) {
+        concluir(new Error('Não consegui medir a duração do áudio.'));
+        return;
+      }
+
+      concluir(null, audio.duration);
+    };
+
+    audio.onerror = () => {
+      clearTimeout(limite);
+      concluir(new Error('Não consegui carregar um dos áudios.'));
+    };
+
+    audio.src = src;
+    audio.load();
+  });
+}
+
 export default function App() {
   const [aba, setAba] = useState('inicio');
   const [personagens, setPersonagens] = useState([]);
@@ -18,6 +111,7 @@ export default function App() {
   const [fundo, setFundo] = useState('#101a35');
   const [duracao, setDuracao] = useState(10);
   const [cenas, setCenas] = useState([]);
+  const [sceneDurations, setSceneDurations] = useState([]);
   const [audioClips, setAudioClips] = useState([]);
   const [voz, setVoz] = useState('pt-BR-FranciscaNeural');
 
@@ -103,9 +197,14 @@ export default function App() {
       sceneCount: quantidadeCenas
     });
 
+    const duracoesIniciais = historia.scenes.map(
+      () => DURACAO_MINIMA_CENA
+    );
+
     setTitulo(historia.title);
     setCenas(historia.scenes);
-    setDuracao(historia.scenes.length * 5);
+    setSceneDurations(duracoesIniciais);
+    setDuracao(duracoesIniciais.reduce((a, b) => a + b, 0));
     setAudioClips([]);
     setVideoUrl('');
 
@@ -120,65 +219,123 @@ export default function App() {
       return;
     }
 
-    const cenasComTexto = cenas
-      .map((cena, indice) => ({
-        indice,
-        texto: [cena.description, cena.dialogue]
-          .filter(Boolean)
-          .join('. ')
-          .trim()
-      }))
-      .filter(item => item.texto);
+    const cenasComTexto = cenas.map((cena, indice) => ({
+      indice,
+      texto: [cena.description, cena.dialogue]
+        .filter(Boolean)
+        .join('. ')
+        .trim()
+    }));
 
-    if (!cenasComTexto.length) {
+    if (!cenasComTexto.some(item => item.texto)) {
       setMensagem('As cenas não possuem texto para narrar.');
       return;
     }
 
     setGerandoAudio(true);
     setAudioClips([]);
-    setMensagem('Gerando a narração das cenas...');
+    setMensagem('Preparando a narração completa...');
 
     try {
       const novosAudios = [];
+      const novasDuracoes = cenas.map(
+        () => DURACAO_MINIMA_CENA
+      );
 
-      for (let i = 0; i < cenasComTexto.length; i++) {
-        const item = cenasComTexto[i];
+      let cursorGeral = 0;
+
+      for (const item of cenasComTexto) {
+        const partes = dividirTexto(item.texto);
+        let duracaoTotalDaCena = 0;
 
         setMensagem(
-          `Gerando voz da cena ${item.indice + 1} de ${cenas.length}...`
+          `Gerando narração da cena ${item.indice + 1} de ${cenas.length}...`
         );
 
-        const resposta = await fetch('/api/voz', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            texto: item.texto,
-            voz
-          })
-        });
+        for (let parteIndex = 0; parteIndex < partes.length; parteIndex++) {
+          const textoParte = partes[parteIndex];
 
-        const dados = await resposta.json();
+          const resposta = await fetch('/api/voz', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              texto: textoParte,
+              voz
+            })
+          });
 
-        if (!resposta.ok || !dados.sucesso) {
-          throw new Error(
-            dados.mensagem || `Erro na cena ${item.indice + 1}.`
+          const dados = await resposta.json();
+
+          if (!resposta.ok || !dados.sucesso || !dados.audioUrl) {
+            throw new Error(
+              dados.mensagem ||
+              `Erro ao gerar o áudio da cena ${item.indice + 1}.`
+            );
+          }
+
+          const src = `${window.location.origin}${dados.audioUrl}`;
+
+          setMensagem(
+            `Medindo áudio da cena ${item.indice + 1}, trecho ${parteIndex + 1} de ${partes.length}...`
           );
+
+          const duracaoAudio = await medirDuracaoAudio(src);
+          const framesAudio = Math.max(
+            1,
+            Math.ceil(duracaoAudio * FPS)
+          );
+
+          novosAudios.push({
+            src,
+            fromFrame: cursorGeral,
+            durationInFrames: framesAudio,
+            volume: 1
+          });
+
+          const duracaoEmSegundos = framesAudio / FPS;
+
+          duracaoTotalDaCena += duracaoEmSegundos;
+          cursorGeral += framesAudio;
         }
 
-        novosAudios.push({
-          src: `${window.location.origin}${dados.audioUrl}`,
-          fromFrame: item.indice * 5 * 30,
-          durationInFrames: 5 * 30,
-          volume: 1
-        });
+        const duracaoCena = Math.max(
+          DURACAO_MINIMA_CENA,
+          duracaoTotalDaCena + 0.5
+        );
+
+        novasDuracoes[item.indice] = duracaoCena;
+
+        const duracaoCenaEmFrames = Math.ceil(
+          duracaoCena * FPS
+        );
+
+        const fimDaCena = novosAudios.length
+          ? novosAudios[novosAudios.length - 1].fromFrame +
+            novosAudios[novosAudios.length - 1].durationInFrames
+          : cursorGeral;
+
+        const inicioDaCena = fimDaCena -
+          Math.ceil(duracaoTotalDaCena * FPS);
+
+        cursorGeral = Math.max(
+          cursorGeral,
+          inicioDaCena + duracaoCenaEmFrames
+        );
       }
 
+      const duracaoTotal = novasDuracoes.reduce(
+        (total, valor) => total + valor,
+        0
+      );
+
       setAudioClips(novosAudios);
+      setSceneDurations(novasDuracoes);
+      setDuracao(duracaoTotal);
+
       setMensagem(
-        `Narração pronta! ${novosAudios.length} trechos de áudio gerados. Abra a prévia e aperte play.`
+        `Narração pronta! ${novosAudios.length} trechos de áudio gerados. Duração total: ${Math.ceil(duracaoTotal)} segundos.`
       );
     } catch (erro) {
       setAudioClips([]);
@@ -217,6 +374,7 @@ export default function App() {
           durationInSeconds: duracao,
           characters: personagensDaHistoria,
           scenes: cenas,
+          sceneDurations,
           audioClips
         })
       });
@@ -431,9 +589,9 @@ export default function App() {
             }
             style={inputStyle}
           >
-            <option value={5}>5 cenas — 25 segundos</option>
-            <option value={8}>8 cenas — 40 segundos</option>
-            <option value={10}>10 cenas — 50 segundos</option>
+            <option value={5}>5 cenas</option>
+            <option value={8}>8 cenas</option>
+            <option value={10}>10 cenas</option>
           </select>
 
           <label>Título do vídeo</label>
@@ -518,13 +676,17 @@ export default function App() {
               <p>{cena.description}</p>
               <p>💬 {cena.dialogue}</p>
               <p>Ação: {cena.action}</p>
-              <small>5 segundos</small>
+              <small>
+                {(sceneDurations[i] || DURACAO_MINIMA_CENA).toFixed(1)} segundos
+              </small>
             </article>
           ))}
 
           {cenas.length > 0 && (
             <>
-              <p>Duração total: {duracao} segundos</p>
+              <p>
+                Duração total: {duracao.toFixed(1)} segundos
+              </p>
 
               <label>🎙️ Escolha a voz da narração</label>
               <select
@@ -561,7 +723,7 @@ export default function App() {
 
               {audioClips.length > 0 && (
                 <p style={{ color: '#64e6bb' }}>
-                  ✓ Narração gerada para {audioClips.length} cenas.
+                  ✓ {audioClips.length} trechos de áudio gerados.
                 </p>
               )}
 
@@ -590,78 +752,4 @@ export default function App() {
                   : '🎥 Exportar vídeo MP4'}
               </button>
             </>
-          )}
-
-          {videoUrl && (
-            <p>
-              <a
-                href={videoUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Abrir vídeo
-              </a>
-            </p>
-          )}
-        </section>
-      )}
-
-      {aba === 'previa' && (
-        <section>
-          <h2>Prévia do vídeo</h2>
-
-          {!cenas.length ? (
-            <p>Crie uma história primeiro.</p>
-          ) : (
-            <>
-              <Player
-                component={VideoComposition}
-                durationInFrames={duracao * 30}
-                compositionWidth={1920}
-                compositionHeight={1080}
-                fps={30}
-                inputProps={{
-                  title: titulo,
-                  background: fundo,
-                  characters: personagensDaHistoria,
-                  scenes: cenas,
-                  audioClips
-                }}
-                style={{ width: '100%' }}
-                controls
-              />
-
-              {audioClips.length === 0 && (
-                <p>
-                  Ainda não existe narração. Volte ao projeto e gere a voz.
-                </p>
-              )}
-
-              {audioClips.length > 0 && (
-                <p style={{ color: '#64e6bb' }}>
-                  ✓ Áudio conectado à prévia. Aperte play para ouvir.
-                </p>
-              )}
-            </>
-          )}
-
-          <button
-            style={{
-              ...buttonStyle,
-              marginTop: 20
-            }}
-            onClick={() => setAba('projeto')}
-          >
-            Voltar ao projeto
-          </button>
-        </section>
-      )}
-
-      {mensagem && (
-        <p style={{ textAlign: 'center' }}>
-          {mensagem}
-        </p>
-      )}
-    </main>
-  );
-}
+      
