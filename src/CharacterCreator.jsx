@@ -6,85 +6,90 @@ const cabelos = ['Preto', 'Castanho', 'Loiro', 'Ruivo', 'Colorido'];
 const roupas = ['Casual', 'Social', 'Esportivo', 'Fantasia', 'Futurista'];
 const expressoes = ['Feliz', 'Sério', 'Triste', 'Surpreso'];
 
-export default function CharacterCreator({ onSave }) {
-  const [personagem, setPersonagem] = useState({
-    id: '',
-    name: 'Meu personagem',
-    gender: 'Masculino',
-    style: '3D',
-    hair: 'Castanho',
-    skin: '#c68658',
-    eyes: '#3985db',
-    outfit: 'Casual',
-    expression: 'Feliz',
-    description: ''
-  });
+const personagemPadrao = {
+  id: '',
+  name: 'Meu personagem',
+  gender: 'Masculino',
+  style: '3D',
+  hair: 'Castanho',
+  skin: '#c68658',
+  eyes: '#3985db',
+  outfit: 'Casual',
+  expression: 'Feliz',
+  description: ''
+};
 
-  const atualizar = (campo, valor) => {
-    setPersonagem(p => ({ ...p, [campo]: valor }));
-  };
+const coresCabelo = {
+  Preto: '#17151c',
+  Castanho: '#59351f',
+  Loiro: '#e5bd55',
+  Ruivo: '#b84e27',
+  Colorido: '#9b55df'
+};
 
-  const salvar = () => {
-    const novo = {
-      ...personagem,
-      id: Date.now().toString()
-    };
+const coresRoupa = {
+  Casual: '#3985db',
+  Social: '#263b70',
+  Esportivo: '#22a06b',
+  Fantasia: '#9149d8',
+  Futurista: '#16a6b5'
+};
 
-    const existentes = JSON.parse(
-      localStorage.getItem('estudio-personagens') || '[]'
-    );
-
-    const atualizados = [...existentes, novo];
-
-    localStorage.setItem(
-      'estudio-personagens',
-      JSON.stringify(atualizados)
-    );
-
-    onSave?.(novo);
-
-    alert('Personagem salvo com sucesso!');
-  };
-
-  const cabelo = {
-    Preto: '#17151c',
-    Castanho: '#59351f',
-    Loiro: '#e5bd55',
-    Ruivo: '#b84e27',
-    Colorido: '#9b55df'
-  };
+export default function CharacterCreator({
+  onSave,
+  initialCharacter = null
+}) {
+  const [personagem, setPersonagem] = useState(() => ({
+    ...personagemPadrao,
+    ...(initialCharacter || {})
+  }));
 
   const [showPreview, setShowPreview] = useState(true);
 
+  const atualizar = (campo, valor) => {
+    setPersonagem(atual => ({
+      ...atual,
+      [campo]: valor
+    }));
+  };
+
+  const salvar = () => {
+    if (!personagem.name.trim()) {
+      alert('Digite um nome para o personagem.');
+      return;
+    }
+
+    const salvo = {
+      ...personagem,
+      name: personagem.name.trim(),
+      id: personagem.id || Date.now().toString()
+    };
+
+    onSave?.(salvo);
+
+    alert(
+      initialCharacter
+        ? 'Personagem atualizado com sucesso!'
+        : 'Personagem criado com sucesso!'
+    );
+  };
+
+  const roupa = coresRoupa[personagem.outfit] || '#3985db';
+
   return (
-    <div style={{
-      background: '#101426',
-      color: 'white',
-      minHeight: '100vh',
-      padding: 20,
-      fontFamily: 'Arial'
-    }}>
+    <div style={pagina}>
       <h1 style={{ textAlign: 'center' }}>
-        🎭 Criador de personagens IA
+        🎭 Criador de personagens
       </h1>
 
       <p style={{ textAlign: 'center', color: '#aeb9d5' }}>
-        Crie personagens para seus vídeos
+        {initialCharacter
+          ? 'Edite as características do seu personagem'
+          : 'Crie personagens para seus vídeos'}
       </p>
 
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit,minmax(280px,1fr))',
-        gap: 25,
-        maxWidth: 1000,
-        margin: 'auto'
-      }}>
-
-        <section style={{
-          background: '#1b2440',
-          padding: 20,
-          borderRadius: 18
-        }}>
+      <div style={grade}>
+        <section style={painel}>
           <h2>Personalização</h2>
 
           <label>Nome</label>
@@ -119,7 +124,9 @@ export default function CharacterCreator({ onSave }) {
             onChange={e => atualizar('style', e.target.value)}
             style={campo}
           >
-            {estilos.map(x => <option key={x}>{x}</option>)}
+            {estilos.map(item => (
+              <option key={item}>{item}</option>
+            ))}
           </select>
 
           <label>Cabelo</label>
@@ -128,7 +135,9 @@ export default function CharacterCreator({ onSave }) {
             onChange={e => atualizar('hair', e.target.value)}
             style={campo}
           >
-            {cabelos.map(x => <option key={x}>{x}</option>)}
+            {cabelos.map(item => (
+              <option key={item}>{item}</option>
+            ))}
           </select>
 
           <label>Cor da pele</label>
@@ -153,7 +162,9 @@ export default function CharacterCreator({ onSave }) {
             onChange={e => atualizar('outfit', e.target.value)}
             style={campo}
           >
-            {roupas.map(x => <option key={x}>{x}</option>)}
+            {roupas.map(item => (
+              <option key={item}>{item}</option>
+            ))}
           </select>
 
           <label>Expressão</label>
@@ -162,20 +173,19 @@ export default function CharacterCreator({ onSave }) {
             onChange={e => atualizar('expression', e.target.value)}
             style={campo}
           >
-            {expressoes.map(x => <option key={x}>{x}</option>)}
+            {expressoes.map(item => (
+              <option key={item}>{item}</option>
+            ))}
           </select>
 
           <button onClick={salvar} style={botao}>
-            💾 Salvar personagem
+            💾 {initialCharacter
+              ? 'Salvar alterações'
+              : 'Salvar personagem'}
           </button>
         </section>
 
-        <section style={{
-          background: 'linear-gradient(145deg,#27375f,#101426)',
-          padding: 20,
-          borderRadius: 18,
-          textAlign: 'center'
-        }}>
+        <section style={previa}>
           <h2>Prévia do personagem</h2>
 
           <button
@@ -187,51 +197,83 @@ export default function CharacterCreator({ onSave }) {
 
           {showPreview && (
             <>
-              <svg viewBox="0 0 220 300" width="100%" style={{
-                maxWidth: 280
-              }}>
+              <svg
+                viewBox="0 0 220 300"
+                width="100%"
+                style={{ maxWidth: 280 }}
+              >
                 <defs>
-                  <linearGradient id="roupaIA">
-                    <stop stopColor="#51a8ef"/>
-                    <stop offset="1" stopColor="#283c86"/>
+                  <linearGradient id="roupaPersonagem">
+                    <stop stopColor={roupa} />
+                    <stop offset="1" stopColor="#17254c" />
                   </linearGradient>
                 </defs>
 
-                <ellipse cx="110" cy="275" rx="75" ry="12" fill="#000" opacity=".3"/>
-
-                <path d="M35 280 Q35 190 110 180 Q185 190 185 280Z"
-                  fill="url(#roupaIA)"/>
-
-                <rect x="94" y="145" width="32" height="45" rx="12"
-                  fill={personagem.skin}/>
-
-                <ellipse cx="110" cy="105" rx="53" ry="65"
-                  fill={personagem.skin}/>
-
-                <path
-                  d="M57 99 Q45 25 110 30 Q175 25 163 99
-                  Q150 62 125 69 Q91 51 68 91Z"
-                  fill={cabelo[personagem.hair]}
+                <ellipse
+                  cx="110"
+                  cy="275"
+                  rx="75"
+                  ry="12"
+                  fill="#000"
+                  opacity=".3"
                 />
 
-                <ellipse cx="91" cy="105" rx="6" ry="8"
-                  fill={personagem.eyes}/>
+                <path
+                  d="M35 280 Q35 190 110 180 Q185 190 185 280Z"
+                  fill="url(#roupaPersonagem)"
+                />
 
-                <ellipse cx="129" cy="105" rx="6" ry="8"
-                  fill={personagem.eyes}/>
+                <rect
+                  x="94"
+                  y="145"
+                  width="32"
+                  height="45"
+                  rx="12"
+                  fill={personagem.skin}
+                />
 
-                <circle cx="92" cy="105" r="2.5" fill="white"/>
-                <circle cx="130" cy="105" r="2.5" fill="white"/>
+                <ellipse
+                  cx="110"
+                  cy="105"
+                  rx="53"
+                  ry="65"
+                  fill={personagem.skin}
+                />
 
-                <path d={
-                  personagem.expression === 'Feliz'
-                    ? 'M88 137 Q110 157 132 137'
-                    : personagem.expression === 'Triste'
-                    ? 'M88 150 Q110 130 132 150'
-                    : personagem.expression === 'Surpreso'
-                    ? 'M103 135 Q110 160 117 135'
-                    : 'M92 143 L128 143'
-                }
+                <path
+                  d="M57 99 Q45 25 110 30 Q175 25 163 99 Q150 62 125 69 Q91 51 68 91Z"
+                  fill={coresCabelo[personagem.hair]}
+                />
+
+                <ellipse
+                  cx="91"
+                  cy="105"
+                  rx="6"
+                  ry="8"
+                  fill={personagem.eyes}
+                />
+
+                <ellipse
+                  cx="129"
+                  cy="105"
+                  rx="6"
+                  ry="8"
+                  fill={personagem.eyes}
+                />
+
+                <circle cx="92" cy="105" r="2.5" fill="white" />
+                <circle cx="130" cy="105" r="2.5" fill="white" />
+
+                <path
+                  d={
+                    personagem.expression === 'Feliz'
+                      ? 'M88 137 Q110 157 132 137'
+                      : personagem.expression === 'Triste'
+                      ? 'M88 150 Q110 130 132 150'
+                      : personagem.expression === 'Surpreso'
+                      ? 'M103 135 Q110 160 117 135'
+                      : 'M92 143 L128 143'
+                  }
                   stroke="#762f38"
                   strokeWidth="4"
                   fill="none"
@@ -249,6 +291,35 @@ export default function CharacterCreator({ onSave }) {
     </div>
   );
 }
+
+const pagina = {
+  background: '#101426',
+  color: 'white',
+  minHeight: '100vh',
+  padding: 20,
+  fontFamily: 'Arial'
+};
+
+const grade = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit,minmax(280px,1fr))',
+  gap: 25,
+  maxWidth: 1000,
+  margin: 'auto'
+};
+
+const painel = {
+  background: '#1b2440',
+  padding: 20,
+  borderRadius: 18
+};
+
+const previa = {
+  background: 'linear-gradient(145deg,#27375f,#101426)',
+  padding: 20,
+  borderRadius: 18,
+  textAlign: 'center'
+};
 
 const campo = {
   display: 'block',
