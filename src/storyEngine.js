@@ -127,21 +127,21 @@ export function generateStory({
   const cenasBase = [
     {
       name: "O começo",
-      description: `${protagonista} está vivendo um dia comum quando tudo muda: ${tema}. ${escolher(modelo.começos)}`,
+      description: `Tudo começa em um dia comum, até que algo inesperado acontece: ${tema}. ${escolher(modelo.começos)}`,
       dialogue: `${protagonista}: Eu não esperava que isso fosse acontecer!`,
       action: "reagir",
       background: "#172554"
     },
     {
       name: "A primeira pista",
-      description: `${protagonista} encontra uma pista misteriosa e percebe que precisa investigar.`,
+      description: "Uma pista misteriosa aparece e revela que existe algo importante para descobrir.",
       dialogue: `${protagonista}: Isso não pode ser uma coincidência!`,
       action: "apontar",
       background: "#312e81"
     },
     {
       name: "Uma ajuda inesperada",
-      description: `${segundo} aparece e decide ajudar ${protagonista} a descobrir o que está acontecendo.`,
+      description: "Um amigo aparece e decide ajudar nessa investigação. Juntos, começam a procurar respostas.",
       dialogue: `${segundo}: Vamos descobrir isso juntos!`,
       action: "conversar",
       background: "#164e63"
@@ -155,42 +155,42 @@ export function generateStory({
     },
     {
       name: "Uma nova descoberta",
-      description: `${protagonista} e ${segundo} descobrem uma informação que muda tudo.`,
+      description: "Uma informação surpreendente muda completamente o rumo da aventura.",
       dialogue: `${segundo}: Agora tudo começa a fazer sentido!`,
       action: "apontar",
       background: "#4338ca"
     },
     {
       name: "A grande ameaça",
-      description: `Um novo problema aparece e coloca todo o plano em risco. Os amigos precisam agir juntos.`,
+      description: "Um novo problema aparece e coloca todo o plano em risco. Os amigos precisam agir juntos.",
       dialogue: `${protagonista}: Não podemos desistir agora!`,
       action: "correr",
       background: "#7f1d1d"
     },
     {
       name: "O momento decisivo",
-      description: `Chegou a hora de enfrentar o maior desafio. ${protagonista} e ${segundo} unem forças.`,
+      description: "Chegou a hora de enfrentar o maior desafio. Todos unem forças para conseguir vencer.",
       dialogue: `${segundo}: Estou com você! Vamos conseguir!`,
       action: "correr",
       background: "#9a3412"
     },
     {
       name: "A grande vitória",
-      description: `${escolher(modelo.finais)} Os personagens finalmente conseguem superar o desafio.`,
+      description: `${escolher(modelo.finais)} Finalmente, o desafio é superado.`,
       dialogue: `${protagonista}: Conseguimos!`,
       action: "comemorar",
       background: "#14532d"
     },
     {
       name: "Uma última surpresa",
-      description: `Quando tudo parece resolvido, uma nova pista aparece e deixa uma pergunta no ar.`,
+      description: "Quando tudo parece resolvido, uma nova pista aparece e deixa uma pergunta no ar.",
       dialogue: `${segundo}: Acho que essa aventura ainda não acabou...`,
       action: "reagir",
       background: "#164e63"
     },
     {
       name: "O encerramento",
-      description: `${protagonista} e ${segundo} olham para trás e percebem tudo o que aprenderam durante essa jornada.`,
+      description: "Depois de tudo o que aconteceu, todos percebem o quanto aprenderam durante essa jornada.",
       dialogue: `${protagonista}: Essa foi uma história inesquecível!`,
       action: "comemorar",
       background: "#14532d"
