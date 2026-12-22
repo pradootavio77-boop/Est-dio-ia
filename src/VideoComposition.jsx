@@ -38,12 +38,16 @@ function Character({ character, frame, index, sceneFrame }) {
   const outfit = clothes[character.outfit] || clothes.Casual;
   const mouth = mouths[character.expression] || mouths.Feliz;
 
-  const movement = Math.sin(frame / 12 + index) * 9;
+  const movement = Math.sin(frame / 12 + index) * 7;
+
   const entrance = interpolate(
     sceneFrame,
     [0, 18],
     [100, 0],
-    { extrapolateRight: 'clamp', easing: Easing.out(Easing.cubic) }
+    {
+      extrapolateRight: 'clamp',
+      easing: Easing.out(Easing.cubic)
+    }
   );
 
   const is3D = character.style === '3D';
@@ -62,6 +66,7 @@ function Character({ character, frame, index, sceneFrame }) {
             <stop offset="0%" stopColor={skin} />
             <stop offset="100%" stopColor="#80513b" />
           </linearGradient>
+
           <linearGradient id={`clothes-${index}`} x1="0" x2="1">
             <stop offset="0%" stopColor={outfit} />
             <stop offset="100%" stopColor="#17213b" />
@@ -76,6 +81,7 @@ function Character({ character, frame, index, sceneFrame }) {
         />
 
         <rect x="85" y="148" width="30" height="35" rx="12" fill={skin} />
+
         <ellipse cx="54" cy="100" rx="12" ry="19" fill={skin} />
         <ellipse cx="146" cy="100" rx="12" ry="19" fill={skin} />
 
@@ -103,6 +109,7 @@ function Character({ character, frame, index, sceneFrame }) {
         <path d="M 109 87 Q 119 80 128 87" stroke="#39251e" strokeWidth="3" fill="none" />
 
         <path d="M 100 101 L 95 113 Q 100 117 105 113" stroke="#875c48" strokeWidth="2" fill="none" />
+
         <path d={mouth} stroke="#762f38" strokeWidth="3" strokeLinecap="round" fill="none" />
 
         {is3D && (
@@ -136,41 +143,43 @@ export default function VideoComposition({
   const { fps } = useVideoConfig();
 
   const framesPerScene = fps * 5;
+
   const sceneIndex = scenes.length > 0
     ? Math.min(scenes.length - 1, Math.floor(frame / framesPerScene))
     : 0;
 
   const sceneFrame = frame % framesPerScene;
-
   const activeScene = scenes[sceneIndex] || null;
 
   const fadeIn = interpolate(
     sceneFrame,
-    [0, 15],
+    [0, 12],
     [0, 1],
-    { extrapolateRight: 'clamp', easing: Easing.out(Easing.cubic) }
+    { extrapolateRight: 'clamp' }
   );
 
   const fadeOut = interpolate(
     sceneFrame,
-    [framesPerScene - 15, framesPerScene],
+    [framesPerScene - 12, framesPerScene],
     [1, 0],
     { extrapolateLeft: 'clamp' }
   );
 
   const sceneOpacity = Math.min(fadeIn, fadeOut);
 
+  // Zoom mais forte durante cada cena
   const zoom = interpolate(
     sceneFrame,
     [0, framesPerScene],
-    [1, 1.09],
-    { extrapolateRight: 'clamp' }
+    [0.85, 1.25],
+    {
+      extrapolateRight: 'clamp',
+      easing: Easing.inOut(Easing.cubic)
+    }
   );
 
-  const cameraX = Math.sin(sceneFrame / 55 + sceneIndex) * 18;
-  const cameraY = Math.cos(sceneFrame / 65 + sceneIndex) * 8;
-
-  const dialogue = activeScene?.dialogue || '';
+  const cameraX = Math.sin(sceneFrame / 55) * 15;
+  const cameraY = Math.cos(sceneFrame / 65) * 8;
 
   return (
     <AbsoluteFill style={{
@@ -178,10 +187,7 @@ export default function VideoComposition({
       overflow: 'hidden'
     }}>
       {audio?.src && (
-        <Audio
-          src={audio.src}
-          volume={audio.volume ?? 1}
-        />
+        <Audio src={audio.src} volume={audio.volume ?? 1} />
       )}
 
       <AbsoluteFill style={{
@@ -192,16 +198,15 @@ export default function VideoComposition({
       }} />
 
       <AbsoluteFill style={{
-        opacity: .16,
+        opacity: .15,
         backgroundImage: 'radial-gradient(white 1px, transparent 1px)',
-        backgroundSize: '65px 65px',
-        transform: `translate(${cameraX}px, ${cameraY}px)`
+        backgroundSize: '65px 65px'
       }} />
 
       <div style={{
         position: 'absolute',
         inset: 0,
-        background: 'linear-gradient(to bottom, rgba(0,0,0,.5), transparent 35%, transparent 70%, rgba(0,0,0,.65))'
+        background: 'linear-gradient(to bottom, rgba(0,0,0,.45), transparent 35%, transparent 70%, rgba(0,0,0,.6))'
       }} />
 
       <div style={{
@@ -230,7 +235,6 @@ export default function VideoComposition({
         color: 'white',
         fontSize: 58,
         fontWeight: 900,
-        letterSpacing: 2,
         textShadow: '0 5px 15px #000',
         zIndex: 3,
         opacity: sceneOpacity
@@ -238,15 +242,12 @@ export default function VideoComposition({
         {activeScene?.name || title}
       </div>
 
-      <div style={{
-        position: 'absolute',
-        top: 175,
-        left: 0,
-        right: 0,
-        bottom: 200,
-        display: 'flex',
+      <AbsoluteFill style={{
         justifyContent: 'center',
         alignItems: 'center',
+        paddingTop: 100,
+        paddingBottom: 190,
+        boxSizing: 'border-box',
         transform: `translate(${cameraX}px, ${cameraY}px) scale(${zoom})`,
         transformOrigin: 'center center',
         opacity: sceneOpacity
@@ -267,7 +268,7 @@ export default function VideoComposition({
             />
           ))}
         </div>
-      </div>
+      </AbsoluteFill>
 
       {activeScene?.description && (
         <div style={{
@@ -287,7 +288,7 @@ export default function VideoComposition({
         </div>
       )}
 
-      {dialogue && (
+      {activeScene?.dialogue && (
         <div style={{
           position: 'absolute',
           bottom: 75,
@@ -303,16 +304,13 @@ export default function VideoComposition({
           fontWeight: 'bold',
           textAlign: 'center',
           opacity: sceneOpacity,
-          zIndex: 4,
-          boxShadow: '0 8px 30px rgba(0,0,0,.4)'
+          zIndex: 4
         }}>
-          💬 {dialogue}
+          💬 {activeScene.dialogue}
         </div>
       )}
 
-      <div style={{
-        position: 'absolute',
-        inset: 0,
+      <AbsoluteFill style={{
         background: '#000',
         opacity: 1 - sceneOpacity,
         pointerEvents: 'none',
