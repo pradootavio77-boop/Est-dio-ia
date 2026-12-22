@@ -17,7 +17,8 @@ function RemotionRoot() {
         background: '#101a35',
         characters: [],
         scenes: [],
-        audio: null
+        sceneDurations: [],
+        audioClips: []
       }}
     />
   );
