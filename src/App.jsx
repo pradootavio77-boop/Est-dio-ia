@@ -9,6 +9,10 @@ export default function App() {
   const [personagens, setPersonagens] = useState([]);
   const [titulo, setTitulo] = useState('Meu primeiro vídeo');
   const [fundo, setFundo] = useState('#101a35');
+  const [duracao, setDuracao] = useState(10);
+  const [mensagem, setMensagem] = useState('');
+  const [gerando, setGerando] = useState(false);
+  const [videoUrl, setVideoUrl] = useState('');
 
   useEffect(() => {
     try {
@@ -29,6 +33,46 @@ export default function App() {
       JSON.stringify(atualizados)
     );
     setAba('personagens');
+  }
+
+  async function gerarVideo() {
+    setGerando(true);
+    setMensagem('Preparando seu vídeo...');
+    setVideoUrl('');
+
+    try {
+      const resposta = await fetch('/api/render', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          title: titulo,
+          background: fundo,
+          durationInSeconds: duracao,
+          characters: personagens,
+          scenes: [],
+          audio: null
+        })
+      });
+
+      const dados = await resposta.json();
+
+      if (!resposta.ok || !dados.sucesso) {
+        throw new Error(dados.mensagem || 'Erro ao gerar vídeo.');
+      }
+
+      setVideoUrl(dados.videoUrl);
+      setMensagem('Seu vídeo foi criado!');
+    } catch (erro) {
+      setMensagem(
+        erro.message === 'Failed to fetch'
+          ? 'Não foi possível conectar ao servidor. Confira se ele está online.'
+          : erro.message
+      );
+    } finally {
+      setGerando(false);
+    }
   }
 
   return (
@@ -114,6 +158,7 @@ export default function App() {
       {aba === 'projeto' && (
         <section style={{ maxWidth: 500, margin: 'auto' }}>
           <h2>Configurar vídeo</h2>
+
           <label>Título do vídeo</label>
           <input
             value={titulo}
@@ -126,16 +171,64 @@ export default function App() {
               boxSizing: 'border-box'
             }}
           />
+
           <label>Cor de fundo</label>
           <input
             type="color"
             value={fundo}
             onChange={e => setFundo(e.target.value)}
           />
+
+          <p>Duração do vídeo (segundos)</p>
+          <input
+            type="number"
+            min="1"
+            max="60"
+            value={duracao}
+            onChange={e => setDuracao(
+              Math.min(60, Math.max(1, Number(e.target.value) || 1))
+            )}
+          />
+
           <p>Personagens cadastrados: {personagens.length}</p>
+
           <button onClick={() => setAba('previa')}>
             Ver prévia
           </button>
+
+          <button
+            onClick={gerarVideo}
+            disabled={gerando}
+            style={{
+              display: 'block',
+              width: '100%',
+              marginTop: 20,
+              padding: 15,
+              border: 0,
+              borderRadius: 12,
+              background: gerando ? '#555' : '#7547ff',
+              color: 'white',
+              fontWeight: 'bold',
+              cursor: gerando ? 'wait' : 'pointer'
+            }}
+          >
+            {gerando ? 'Gerando vídeo...' : '🎬 Gerar vídeo MP4'}
+          </button>
+
+          {mensagem && <p>{mensagem}</p>}
+
+          {videoUrl && (
+            <p>
+              <a
+                href={videoUrl}
+                target="_blank"
+                rel="noreferrer"
+                style={{ color: '#a98cff' }}
+              >
+                Abrir ou baixar meu vídeo
+              </a>
+            </p>
+          )}
         </section>
       )}
 
@@ -151,7 +244,7 @@ export default function App() {
           }}>
             <Player
               component={VideoComposition}
-              durationInFrames={900}
+              durationInFrames={duracao * 30}
               compositionWidth={1920}
               compositionHeight={1080}
               fps={30}
