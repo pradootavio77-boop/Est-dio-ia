@@ -8,6 +8,7 @@ import { generateStory } from './storyEngine.js';
 export default function App() {
   const [aba, setAba] = useState('inicio');
   const [personagens, setPersonagens] = useState([]);
+  const [personagemEditando, setPersonagemEditando] = useState(null);
   const [titulo, setTitulo] = useState('Minha primeira aventura');
   const [ideia, setIdeia] = useState('');
   const [genero, setGenero] = useState('Aventura');
@@ -21,29 +22,44 @@ export default function App() {
 
   useEffect(() => {
     try {
-      const salvos = JSON.parse(
+      setPersonagens(JSON.parse(
         localStorage.getItem('estudio-personagens') || '[]'
-      );
-      setPersonagens(salvos);
+      ));
     } catch {
       setPersonagens([]);
     }
   }, []);
 
+  function atualizarPersonagens(lista) {
+    setPersonagens(lista);
+    localStorage.setItem('estudio-personagens', JSON.stringify(lista));
+  }
+
   function salvarPersonagem(personagem) {
-    const atualizados = [...personagens, personagem];
-    setPersonagens(atualizados);
+    const lista = personagemEditando
+      ? personagens.map(p =>
+          p.id === personagemEditando.id
+            ? { ...personagem, id: personagemEditando.id }
+            : p
+        )
+      : [...personagens, personagem];
 
-    localStorage.setItem(
-      'estudio-personagens',
-      JSON.stringify(atualizados)
-    );
-
+    atualizarPersonagens(lista);
+    setPersonagemEditando(null);
     setAba('personagens');
+    setMensagem('Personagem salvo com sucesso!');
+  }
+
+  function excluirPersonagem(id) {
+    const confirmar = window.confirm('Deseja realmente excluir este personagem?');
+    if (!confirmar) return;
+
+    atualizarPersonagens(personagens.filter(p => p.id !== id));
+    setMensagem('Personagem excluído!');
   }
 
   function criarHistoria() {
-    if (personagens.length === 0) {
+    if (!personagens.length) {
       setMensagem('Crie pelo menos um personagem primeiro.');
       return;
     }
@@ -59,15 +75,12 @@ export default function App() {
     setCenas(historia.scenes);
     setDuracao(historia.scenes.length * 5);
     setVideoUrl('');
-
-    setMensagem(
-      `Sua história foi criada com ${historia.scenes.length} cenas!`
-    );
+    setMensagem(`História criada com ${historia.scenes.length} cenas!`);
   }
 
   async function gerarVideo() {
-    if (cenas.length === 0) {
-      setMensagem('Crie uma história antes de gerar o vídeo.');
+    if (!cenas.length) {
+      setMensagem('Crie uma história primeiro.');
       return;
     }
 
@@ -78,9 +91,7 @@ export default function App() {
     try {
       const resposta = await fetch('/api/render', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: titulo,
           background: fundo,
@@ -98,13 +109,9 @@ export default function App() {
       }
 
       setVideoUrl(dados.videoUrl);
-      setMensagem('Seu vídeo foi criado com sucesso!');
+      setMensagem('Vídeo criado com sucesso!');
     } catch (erro) {
-      setMensagem(
-        erro.message === 'Failed to fetch'
-          ? 'Não foi possível conectar ao servidor. Confira se ele está online.'
-          : erro.message
-      );
+      setMensagem(erro.message);
     } finally {
       setGerando(false);
     }
@@ -159,14 +166,8 @@ export default function App() {
           ['projeto', 'Criar história'],
           ['previa', 'Prévia do vídeo']
         ].map(([id, nome]) => (
-          <button
-            key={id}
-            onClick={() => setAba(id)}
-            style={{
-              ...buttonStyle,
-              background: aba === id ? '#7547ff' : '#202943'
-            }}
-          >
+          <button key={id} onClick={() => setAba(id)}
+            style={{ ...buttonStyle, background: aba === id ? '#7547ff' : '#202943' }}>
             {nome}
           </button>
         ))}
@@ -175,47 +176,59 @@ export default function App() {
       {aba === 'inicio' && (
         <section style={{ textAlign: 'center' }}>
           <h2>Bem-vindo ao Estúdio IA!</h2>
-          <p>
-            Crie personagens, invente histórias e transforme tudo em vídeo.
-          </p>
-          <button
-            style={buttonStyle}
-            onClick={() => setAba('projeto')}
-          >
+          <p>Crie personagens, invente histórias e transforme tudo em vídeo.</p>
+          <button style={buttonStyle} onClick={() => setAba('projeto')}>
             Começar uma história
           </button>
         </section>
       )}
 
       {aba === 'criar' && (
-        <CharacterCreator onSave={salvarPersonagem} />
+        <CharacterCreator
+          key={personagemEditando?.id || 'novo'}
+          initialCharacter={personagemEditando}
+          onSave={salvarPersonagem}
+        />
       )}
 
       {aba === 'personagens' && (
         <section>
-          <h2>Meus personagens</h2>
+          <h2>Meus personagens ({personagens.length})</h2>
 
-          {personagens.length === 0 ? (
-            <p>Você ainda não criou personagens.</p>
-          ) : (
-            personagens.map((p, i) => (
+          {personagens.length === 0
+            ? <p>Você ainda não criou personagens.</p>
+            : personagens.map((p, i) => (
               <article key={p.id || i} style={{
                 background: '#18223b',
                 padding: 15,
                 borderRadius: 12,
-                marginBottom: 10
+                marginBottom: 12
               }}>
                 <h3>{p.name || 'Personagem sem nome'}</h3>
                 <p>{p.description || 'Sem descrição'}</p>
                 <p>Estilo: {p.style || 'Não informado'}</p>
+
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <button style={buttonStyle} onClick={() => {
+                    setPersonagemEditando(p);
+                    setAba('criar');
+                  }}>
+                    ✏️ Editar
+                  </button>
+
+                  <button style={{ ...buttonStyle, background: '#b83d55' }}
+                    onClick={() => excluirPersonagem(p.id)}>
+                    🗑️ Excluir
+                  </button>
+                </div>
               </article>
             ))
-          )}
+          }
 
-          <button
-            style={buttonStyle}
-            onClick={() => setAba('criar')}
-          >
+          <button style={buttonStyle} onClick={() => {
+            setPersonagemEditando(null);
+            setAba('criar');
+          }}>
             Adicionar personagem
           </button>
         </section>
@@ -224,186 +237,99 @@ export default function App() {
       {aba === 'projeto' && (
         <section style={{ maxWidth: 650, margin: 'auto' }}>
           <h2>📖 Criador de histórias</h2>
-          <p>Prepare sua história e escolha como será o vídeo.</p>
 
           <label>Qual é a história?</label>
-          <textarea
-            value={ideia}
+          <textarea value={ideia}
             onChange={e => setIdeia(e.target.value)}
-            placeholder="Exemplo: Um menino encontra um dragão mágico..."
-            rows={4}
-            style={inputStyle}
-          />
+            placeholder="Um menino encontra um dragão mágico..."
+            rows={4} style={inputStyle} />
 
-          <label>Gênero da história</label>
-          <select
-            value={genero}
-            onChange={e => setGenero(e.target.value)}
-            style={inputStyle}
-          >
-            <option>Aventura</option>
-            <option>Comédia</option>
-            <option>Fantasia</option>
-            <option>Drama</option>
-            <option>Terror</option>
-            <option>Romance</option>
+          <label>Gênero</label>
+          <select value={genero} onChange={e => setGenero(e.target.value)} style={inputStyle}>
+            {['Aventura','Comédia','Fantasia','Drama','Terror','Romance'].map(x =>
+              <option key={x}>{x}</option>
+            )}
           </select>
 
           <label>Quantidade de cenas</label>
-          <select
-            value={quantidadeCenas}
+          <select value={quantidadeCenas}
             onChange={e => setQuantidadeCenas(Number(e.target.value))}
-            style={inputStyle}
-          >
-            <option value={5}>5 cenas — vídeo de 25 segundos</option>
-            <option value={8}>8 cenas — vídeo de 40 segundos</option>
-            <option value={10}>10 cenas — vídeo de 50 segundos</option>
+            style={inputStyle}>
+            <option value={5}>5 cenas — 25 segundos</option>
+            <option value={8}>8 cenas — 40 segundos</option>
+            <option value={10}>10 cenas — 50 segundos</option>
           </select>
 
           <label>Título do vídeo</label>
-          <input
-            value={titulo}
-            onChange={e => setTitulo(e.target.value)}
-            style={inputStyle}
-          />
+          <input value={titulo} onChange={e => setTitulo(e.target.value)} style={inputStyle} />
 
-          <label>Cor de fundo padrão</label>
-          <input
-            type="color"
-            value={fundo}
-            onChange={e => setFundo(e.target.value)}
-          />
+          <label>Cor de fundo</label>
+          <input type="color" value={fundo}
+            onChange={e => setFundo(e.target.value)} />
 
           <p>Personagens disponíveis: {personagens.length}</p>
 
-          {personagens.length === 0 && (
-            <button
-              style={buttonStyle}
-              onClick={() => setAba('criar')}
-            >
-              Criar primeiro personagem
-            </button>
-          )}
-
-          <button
-            onClick={criarHistoria}
-            style={{
-              ...buttonStyle,
-              display: 'block',
-              width: '100%',
-              marginTop: 20
-            }}
-          >
+          <button style={{ ...buttonStyle, display: 'block', width: '100%', marginTop: 20 }}
+            onClick={criarHistoria}>
             ✨ Criar história e cenas
           </button>
 
-          {cenas.length > 0 && (
-            <section style={{ marginTop: 25 }}>
-              <h2>🎬 Cenas da história</h2>
+          {cenas.map((cena, i) => (
+            <article key={cena.id} style={{
+              background: '#18223b',
+              padding: 16,
+              borderRadius: 12,
+              marginTop: 12
+            }}>
+              <h3>{i + 1}. {cena.name}</h3>
+              <p>{cena.description}</p>
+              <p>💬 {cena.dialogue}</p>
+              <p>Ação: {cena.action}</p>
+              <small>5 segundos</small>
+            </article>
+          ))}
 
-              {cenas.map((cena, index) => (
-                <article key={cena.id} style={{
-                  background: '#18223b',
-                  padding: 16,
-                  borderRadius: 12,
-                  marginBottom: 12,
-                  borderLeft: `5px solid ${cena.background}`
-                }}>
-                  <h3>{index + 1}. {cena.name}</h3>
-                  <p>{cena.description}</p>
-                  <p style={{ color: '#c4b5fd' }}>
-                    💬 {cena.dialogue}
-                  </p>
-                  <p style={{ color: '#a98cff' }}>
-                    Ação: {cena.action}
-                  </p>
-                  <small>5 segundos de duração</small>
-                </article>
-              ))}
+          {cenas.length > 0 && <>
+            <p>Duração total: {duracao} segundos</p>
+            <button style={{ ...buttonStyle, width: '100%' }}
+              onClick={() => setAba('previa')}>Assistir prévia</button>
+            <button style={{ ...buttonStyle, width: '100%', marginTop: 12 }}
+              disabled={gerando} onClick={gerarVideo}>
+              {gerando ? 'Gerando...' : '🎥 Exportar vídeo MP4'}
+            </button>
+          </>}
 
-              <p>Duração total: {duracao} segundos</p>
-
-              <button
-                style={{ ...buttonStyle, width: '100%' }}
-                onClick={() => setAba('previa')}
-              >
-                Assistir prévia
-              </button>
-
-              <button
-                onClick={gerarVideo}
-                disabled={gerando}
-                style={{
-                  ...buttonStyle,
-                  display: 'block',
-                  width: '100%',
-                  marginTop: 12,
-                  background: gerando ? '#555' : '#7547ff'
-                }}
-              >
-                {gerando ? 'Gerando vídeo...' : '🎥 Exportar vídeo MP4'}
-              </button>
-            </section>
-          )}
-
-          {mensagem && <p>{mensagem}</p>}
-
-          {videoUrl && (
-            <p>
-              <a
-                href={videoUrl}
-                target="_blank"
-                rel="noreferrer"
-                style={{ color: '#a98cff' }}
-              >
-                Abrir ou baixar meu vídeo
-              </a>
-            </p>
-          )}
+          {videoUrl && <p><a href={videoUrl} target="_blank" rel="noreferrer">Abrir vídeo</a></p>}
         </section>
       )}
 
       {aba === 'previa' && (
         <section>
           <h2>Prévia do vídeo</h2>
-
-          {cenas.length === 0 ? (
-            <p>Crie uma história primeiro.</p>
-          ) : (
-            <div style={{
-              width: '100%',
-              maxWidth: 900,
-              margin: 'auto',
-              overflow: 'hidden',
-              borderRadius: 12
-            }}>
-              <Player
-                component={VideoComposition}
-                durationInFrames={duracao * 30}
-                compositionWidth={1920}
-                compositionHeight={1080}
-                fps={30}
-                inputProps={{
-                  title: titulo,
-                  background: fundo,
-                  characters: personagens,
-                  scenes: cenas,
-                  audio: null
-                }}
-                style={{ width: '100%' }}
-                controls
-              />
-            </div>
+          {!cenas.length ? <p>Crie uma história primeiro.</p> : (
+            <Player
+              component={VideoComposition}
+              durationInFrames={duracao * 30}
+              compositionWidth={1920}
+              compositionHeight={1080}
+              fps={30}
+              inputProps={{
+                title: titulo,
+                background: fundo,
+                characters: personagens,
+                scenes: cenas,
+                audio: null
+              }}
+              style={{ width: '100%' }}
+              controls
+            />
           )}
-
-          <button
-            style={{ ...buttonStyle, marginTop: 20 }}
-            onClick={() => setAba('projeto')}
-          >
-            Voltar ao projeto
-          </button>
+          <button style={{ ...buttonStyle, marginTop: 20 }}
+            onClick={() => setAba('projeto')}>Voltar ao projeto</button>
         </section>
       )}
+
+      {mensagem && <p style={{ textAlign: 'center' }}>{mensagem}</p>}
     </main>
   );
 }
