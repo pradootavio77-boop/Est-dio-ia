@@ -8,7 +8,9 @@ import { generateStory } from './storyEngine.js';
 export default function App() {
   const [aba, setAba] = useState('inicio');
   const [personagens, setPersonagens] = useState([]);
+  const [personagensSelecionados, setPersonagensSelecionados] = useState([]);
   const [personagemEditando, setPersonagemEditando] = useState(null);
+
   const [titulo, setTitulo] = useState('Minha primeira aventura');
   const [ideia, setIdeia] = useState('');
   const [genero, setGenero] = useState('Aventura');
@@ -22,17 +24,24 @@ export default function App() {
 
   useEffect(() => {
     try {
-      setPersonagens(JSON.parse(
+      const lista = JSON.parse(
         localStorage.getItem('estudio-personagens') || '[]'
-      ));
+      );
+
+      setPersonagens(lista);
+      setPersonagensSelecionados(lista.map(p => p.id));
     } catch {
       setPersonagens([]);
+      setPersonagensSelecionados([]);
     }
   }, []);
 
   function atualizarPersonagens(lista) {
     setPersonagens(lista);
-    localStorage.setItem('estudio-personagens', JSON.stringify(lista));
+    localStorage.setItem(
+      'estudio-personagens',
+      JSON.stringify(lista)
+    );
   }
 
   function salvarPersonagem(personagem) {
@@ -45,28 +54,47 @@ export default function App() {
       : [...personagens, personagem];
 
     atualizarPersonagens(lista);
+
+    if (!personagemEditando) {
+      setPersonagensSelecionados(atual =>
+        [...new Set([...atual, personagem.id])]
+      );
+    }
+
     setPersonagemEditando(null);
     setAba('personagens');
     setMensagem('Personagem salvo com sucesso!');
   }
 
   function excluirPersonagem(id) {
-    const confirmar = window.confirm('Deseja realmente excluir este personagem?');
+    const confirmar = window.confirm(
+      'Deseja realmente excluir este personagem?'
+    );
+
     if (!confirmar) return;
 
     atualizarPersonagens(personagens.filter(p => p.id !== id));
+
+    setPersonagensSelecionados(atual =>
+      atual.filter(item => item !== id)
+    );
+
     setMensagem('Personagem excluído!');
   }
 
+  const personagensDaHistoria = personagens.filter(p =>
+    personagensSelecionados.includes(p.id)
+  );
+
   function criarHistoria() {
-    if (!personagens.length) {
-      setMensagem('Crie pelo menos um personagem primeiro.');
+    if (!personagensDaHistoria.length) {
+      setMensagem('Escolha pelo menos um personagem primeiro.');
       return;
     }
 
     const historia = generateStory({
       idea: ideia,
-      characters: personagens,
+      characters: personagensDaHistoria,
       genre: genero,
       sceneCount: quantidadeCenas
     });
@@ -75,12 +103,19 @@ export default function App() {
     setCenas(historia.scenes);
     setDuracao(historia.scenes.length * 5);
     setVideoUrl('');
-    setMensagem(`História criada com ${historia.scenes.length} cenas!`);
+    setMensagem(
+      `História criada com ${historia.scenes.length} cenas e ${personagensDaHistoria.length} personagem(ns)!`
+    );
   }
 
   async function gerarVideo() {
     if (!cenas.length) {
       setMensagem('Crie uma história primeiro.');
+      return;
+    }
+
+    if (!personagensDaHistoria.length) {
+      setMensagem('Escolha pelo menos um personagem.');
       return;
     }
 
@@ -91,12 +126,14 @@ export default function App() {
     try {
       const resposta = await fetch('/api/render', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json'
+        },
         body: JSON.stringify({
           title: titulo,
           background: fundo,
           durationInSeconds: duracao,
-          characters: personagens,
+          characters: personagensDaHistoria,
           scenes: cenas,
           audio: null
         })
@@ -105,7 +142,9 @@ export default function App() {
       const dados = await resposta.json();
 
       if (!resposta.ok || !dados.sucesso) {
-        throw new Error(dados.mensagem || 'Erro ao gerar vídeo.');
+        throw new Error(
+          dados.mensagem || 'Erro ao gerar vídeo.'
+        );
       }
 
       setVideoUrl(dados.videoUrl);
@@ -147,7 +186,11 @@ export default function App() {
       fontFamily: 'Arial, sans-serif',
       padding: 20
     }}>
-      <header style={{ textAlign: 'center', marginBottom: 25 }}>
+
+      <header style={{
+        textAlign: 'center',
+        marginBottom: 25
+      }}>
         <h1>🎬 Estúdio IA</h1>
         <p>Seu estúdio de criação de vídeos</p>
       </header>
@@ -166,8 +209,14 @@ export default function App() {
           ['projeto', 'Criar história'],
           ['previa', 'Prévia do vídeo']
         ].map(([id, nome]) => (
-          <button key={id} onClick={() => setAba(id)}
-            style={{ ...buttonStyle, background: aba === id ? '#7547ff' : '#202943' }}>
+          <button
+            key={id}
+            onClick={() => setAba(id)}
+            style={{
+              ...buttonStyle,
+              background: aba === id ? '#7547ff' : '#202943'
+            }}
+          >
             {nome}
           </button>
         ))}
@@ -176,8 +225,13 @@ export default function App() {
       {aba === 'inicio' && (
         <section style={{ textAlign: 'center' }}>
           <h2>Bem-vindo ao Estúdio IA!</h2>
-          <p>Crie personagens, invente histórias e transforme tudo em vídeo.</p>
-          <button style={buttonStyle} onClick={() => setAba('projeto')}>
+          <p>
+            Crie personagens, invente histórias e transforme tudo em vídeo.
+          </p>
+          <button
+            style={buttonStyle}
+            onClick={() => setAba('projeto')}
+          >
             Começar uma história
           </button>
         </section>
@@ -195,92 +249,189 @@ export default function App() {
         <section>
           <h2>Meus personagens ({personagens.length})</h2>
 
-          {personagens.length === 0
-            ? <p>Você ainda não criou personagens.</p>
-            : personagens.map((p, i) => (
-              <article key={p.id || i} style={{
-                background: '#18223b',
-                padding: 15,
-                borderRadius: 12,
-                marginBottom: 12
-              }}>
+          {personagens.length === 0 ? (
+            <p>Você ainda não criou personagens.</p>
+          ) : (
+            personagens.map((p, i) => (
+              <article
+                key={p.id || i}
+                style={{
+                  background: '#18223b',
+                  padding: 15,
+                  borderRadius: 12,
+                  marginBottom: 12
+                }}
+              >
                 <h3>{p.name || 'Personagem sem nome'}</h3>
                 <p>{p.description || 'Sem descrição'}</p>
                 <p>Estilo: {p.style || 'Não informado'}</p>
 
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                  <button style={buttonStyle} onClick={() => {
-                    setPersonagemEditando(p);
-                    setAba('criar');
-                  }}>
+                <div style={{
+                  display: 'flex',
+                  gap: 10,
+                  flexWrap: 'wrap'
+                }}>
+                  <button
+                    style={buttonStyle}
+                    onClick={() => {
+                      setPersonagemEditando(p);
+                      setAba('criar');
+                    }}
+                  >
                     ✏️ Editar
                   </button>
 
-                  <button style={{ ...buttonStyle, background: '#b83d55' }}
-                    onClick={() => excluirPersonagem(p.id)}>
+                  <button
+                    style={{
+                      ...buttonStyle,
+                      background: '#b83d55'
+                    }}
+                    onClick={() => excluirPersonagem(p.id)}
+                  >
                     🗑️ Excluir
                   </button>
                 </div>
               </article>
             ))
-          }
+          )}
 
-          <button style={buttonStyle} onClick={() => {
-            setPersonagemEditando(null);
-            setAba('criar');
-          }}>
+          <button
+            style={buttonStyle}
+            onClick={() => {
+              setPersonagemEditando(null);
+              setAba('criar');
+            }}
+          >
             Adicionar personagem
           </button>
         </section>
       )}
 
       {aba === 'projeto' && (
-        <section style={{ maxWidth: 650, margin: 'auto' }}>
+        <section style={{
+          maxWidth: 650,
+          margin: 'auto'
+        }}>
           <h2>📖 Criador de histórias</h2>
 
           <label>Qual é a história?</label>
-          <textarea value={ideia}
+          <textarea
+            value={ideia}
             onChange={e => setIdeia(e.target.value)}
             placeholder="Um menino encontra um dragão mágico..."
-            rows={4} style={inputStyle} />
+            rows={4}
+            style={inputStyle}
+          />
 
           <label>Gênero</label>
-          <select value={genero} onChange={e => setGenero(e.target.value)} style={inputStyle}>
-            {['Aventura','Comédia','Fantasia','Drama','Terror','Romance'].map(x =>
+          <select
+            value={genero}
+            onChange={e => setGenero(e.target.value)}
+            style={inputStyle}
+          >
+            {[
+              'Aventura',
+              'Comédia',
+              'Fantasia',
+              'Drama',
+              'Terror',
+              'Romance'
+            ].map(x => (
               <option key={x}>{x}</option>
-            )}
+            ))}
           </select>
 
           <label>Quantidade de cenas</label>
-          <select value={quantidadeCenas}
-            onChange={e => setQuantidadeCenas(Number(e.target.value))}
-            style={inputStyle}>
+          <select
+            value={quantidadeCenas}
+            onChange={e =>
+              setQuantidadeCenas(Number(e.target.value))
+            }
+            style={inputStyle}
+          >
             <option value={5}>5 cenas — 25 segundos</option>
             <option value={8}>8 cenas — 40 segundos</option>
             <option value={10}>10 cenas — 50 segundos</option>
           </select>
 
           <label>Título do vídeo</label>
-          <input value={titulo} onChange={e => setTitulo(e.target.value)} style={inputStyle} />
+          <input
+            value={titulo}
+            onChange={e => setTitulo(e.target.value)}
+            style={inputStyle}
+          />
 
           <label>Cor de fundo</label>
-          <input type="color" value={fundo}
-            onChange={e => setFundo(e.target.value)} />
+          <input
+            type="color"
+            value={fundo}
+            onChange={e => setFundo(e.target.value)}
+          />
 
-          <p>Personagens disponíveis: {personagens.length}</p>
+          <h3>🎭 Escolha os personagens da história</h3>
 
-          <button style={{ ...buttonStyle, display: 'block', width: '100%', marginTop: 20 }}
-            onClick={criarHistoria}>
+          {personagens.length === 0 ? (
+            <p>
+              Você ainda não tem personagens.
+              Crie um na aba Personagens.
+            </p>
+          ) : (
+            personagens.map(p => (
+              <label
+                key={p.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 12,
+                  padding: 12,
+                  marginBottom: 8,
+                  background: '#18223b',
+                  borderRadius: 8,
+                  cursor: 'pointer'
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={personagensSelecionados.includes(p.id)}
+                  onChange={e => {
+                    setPersonagensSelecionados(atual =>
+                      e.target.checked
+                        ? [...new Set([...atual, p.id])]
+                        : atual.filter(id => id !== p.id)
+                    );
+                  }}
+                />
+                <span>{p.name}</span>
+              </label>
+            ))
+          )}
+
+          <p>
+            Personagens escolhidos: {personagensDaHistoria.length}
+          </p>
+
+          <button
+            style={{
+              ...buttonStyle,
+              display: 'block',
+              width: '100%',
+              marginTop: 20
+            }}
+            onClick={criarHistoria}
+          >
             ✨ Criar história e cenas
           </button>
 
           {cenas.map((cena, i) => (
-            <article key={cena.id} style={{
-              background: '#18223b',
-              padding: 16,
-              borderRadius: 12,
-              marginTop: 12
-            }}>
+            <article
+              key={cena.id}
+              style={{
+                background: '#18223b',
+                padding: 16,
+                borderRadius: 12,
+                marginTop: 12
+              }}
+            >
               <h3>{i + 1}. {cena.name}</h3>
               <p>{cena.description}</p>
               <p>💬 {cena.dialogue}</p>
@@ -289,24 +440,57 @@ export default function App() {
             </article>
           ))}
 
-          {cenas.length > 0 && <>
-            <p>Duração total: {duracao} segundos</p>
-            <button style={{ ...buttonStyle, width: '100%' }}
-              onClick={() => setAba('previa')}>Assistir prévia</button>
-            <button style={{ ...buttonStyle, width: '100%', marginTop: 12 }}
-              disabled={gerando} onClick={gerarVideo}>
-              {gerando ? 'Gerando...' : '🎥 Exportar vídeo MP4'}
-            </button>
-          </>}
+          {cenas.length > 0 && (
+            <>
+              <p>Duração total: {duracao} segundos</p>
 
-          {videoUrl && <p><a href={videoUrl} target="_blank" rel="noreferrer">Abrir vídeo</a></p>}
+              <button
+                style={{
+                  ...buttonStyle,
+                  width: '100%'
+                }}
+                onClick={() => setAba('previa')}
+              >
+                Assistir prévia
+              </button>
+
+              <button
+                style={{
+                  ...buttonStyle,
+                  width: '100%',
+                  marginTop: 12
+                }}
+                disabled={gerando}
+                onClick={gerarVideo}
+              >
+                {gerando
+                  ? 'Gerando...'
+                  : '🎥 Exportar vídeo MP4'}
+              </button>
+            </>
+          )}
+
+          {videoUrl && (
+            <p>
+              <a
+                href={videoUrl}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Abrir vídeo
+              </a>
+            </p>
+          )}
         </section>
       )}
 
       {aba === 'previa' && (
         <section>
           <h2>Prévia do vídeo</h2>
-          {!cenas.length ? <p>Crie uma história primeiro.</p> : (
+
+          {!cenas.length ? (
+            <p>Crie uma história primeiro.</p>
+          ) : (
             <Player
               component={VideoComposition}
               durationInFrames={duracao * 30}
@@ -316,7 +500,7 @@ export default function App() {
               inputProps={{
                 title: titulo,
                 background: fundo,
-                characters: personagens,
+                characters: personagensDaHistoria,
                 scenes: cenas,
                 audio: null
               }}
@@ -324,12 +508,24 @@ export default function App() {
               controls
             />
           )}
-          <button style={{ ...buttonStyle, marginTop: 20 }}
-            onClick={() => setAba('projeto')}>Voltar ao projeto</button>
+
+          <button
+            style={{
+              ...buttonStyle,
+              marginTop: 20
+            }}
+            onClick={() => setAba('projeto')}
+          >
+            Voltar ao projeto
+          </button>
         </section>
       )}
 
-      {mensagem && <p style={{ textAlign: 'center' }}>{mensagem}</p>}
+      {mensagem && (
+        <p style={{ textAlign: 'center' }}>
+          {mensagem}
+        </p>
+      )}
     </main>
   );
 }
