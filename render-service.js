@@ -1,4 +1,3 @@
-
 import { bundle } from '@remotion/bundler';
 import { renderMedia, selectComposition } from '@remotion/renderer';
 import fs from 'node:fs/promises';
@@ -10,7 +9,10 @@ const OUTPUT_DIR = './out';
 export async function renderVideo({
   title = 'Meu vídeo criado no Estúdio IA',
   background = '#101a35',
-  durationInSeconds = 10
+  durationInSeconds = 10,
+  characters = [],
+  scenes = [],
+  audio = null
 }) {
   await fs.mkdir(OUTPUT_DIR, { recursive: true });
 
@@ -18,10 +20,18 @@ export async function renderVideo({
     entryPoint: path.resolve(ENTRY)
   });
 
+  const inputProps = {
+    title,
+    background,
+    characters,
+    scenes,
+    audio
+  };
+
   const composition = await selectComposition({
     serveUrl,
     id: 'EstudioIA',
-    inputProps: { title, background }
+    inputProps
   });
 
   const durationInFrames = Math.max(
@@ -29,10 +39,8 @@ export async function renderVideo({
     Math.round(durationInSeconds * composition.fps)
   );
 
-  const outputLocation = path.resolve(
-    OUTPUT_DIR,
-    `video-${Date.now()}.mp4`
-  );
+  const fileName = `video-${Date.now()}.mp4`;
+  const outputLocation = path.resolve(OUTPUT_DIR, fileName);
 
   await renderMedia({
     composition: {
@@ -44,5 +52,5 @@ export async function renderVideo({
     outputLocation
   });
 
-  return outputLocation;
+  return { fileName, outputLocation };
 }
