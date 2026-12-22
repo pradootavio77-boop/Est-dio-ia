@@ -8,9 +8,11 @@ export default function VideoPlayer({
   background = '#101a35',
   characters = [],
   scenes = [],
-  durationInSeconds = 30
+  durationInSeconds = 30,
+  audio = null
 }) {
   const fps = 30;
+
   const durationInFrames = Math.max(
     1,
     Math.round(durationInSeconds * fps)
@@ -30,7 +32,8 @@ export default function VideoPlayer({
           title,
           background,
           characters,
-          scenes
+          scenes,
+          audio
         }}
         durationInFrames={durationInFrames}
         compositionWidth={1920}
