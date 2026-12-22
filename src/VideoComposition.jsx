@@ -38,18 +38,47 @@ function Character({ character, frame, index, sceneFrame, action }) {
   const outfit = clothes[character.outfit] || clothes.Casual;
   const mouth = mouths[character.expression] || mouths.Feliz;
 
+  const step = Math.sin(frame / 5 + index * Math.PI);
   const running = action === 'correr';
   const walking = action === 'andar';
 
-  const speed = running ? 4 : walking ? 7 : 12;
-  const intensity = running ? 24 : walking ? 13 : 5;
-
-  const step = Math.sin(frame / speed + index * Math.PI);
-  const bodyBounce = running
+  const bounce = running
     ? Math.abs(step) * 12
     : walking
       ? Math.abs(step) * 5
-      : Math.sin(frame / 12 + index) * 5;
+      : action === 'comemorar'
+        ? Math.abs(Math.sin(frame / 5)) * 17
+        : Math.sin(frame / 12 + index) * 5;
+
+  const armLeft = action === 'apontar'
+    ? -95 + Math.sin(frame / 8) * 8
+    : action === 'comemorar'
+      ? -145 + Math.sin(frame / 5) * 12
+      : running || walking
+        ? step * (running ? 38 : 24)
+        : action === 'conversar'
+          ? Math.sin(frame / 7 + index) * 35
+          : Math.sin(frame / 18 + index) * 12;
+
+  const armRight = action === 'apontar'
+    ? 10
+    : action === 'comemorar'
+      ? 145 - Math.sin(frame / 5) * 12
+      : running || walking
+        ? -step * (running ? 38 : 24)
+        : action === 'conversar'
+          ? -Math.sin(frame / 7 + index) * 35
+          : Math.sin(frame / 18 + index + 2) * 12;
+
+  const legLeft = running
+    ? step * 35
+    : walking
+      ? step * 22
+      : action === 'comemorar'
+        ? Math.sin(frame / 5) * 15
+        : 0;
+
+  const legRight = -legLeft;
 
   const entrance = interpolate(
     sceneFrame,
@@ -61,37 +90,13 @@ function Character({ character, frame, index, sceneFrame, action }) {
     }
   );
 
-  const armLeft = running
-    ? step * 38
-    : walking
-      ? step * 25
-      : Math.sin(frame / 18 + index) * 12;
-
-  const armRight = running
-    ? -step * 38
-    : walking
-      ? -step * 25
-      : Math.sin(frame / 18 + index + 2) * 12;
-
-  const legLeft = running
-    ? step * 35
-    : walking
-      ? step * 22
-      : Math.sin(frame / 20 + index) * 3;
-
-  const legRight = running
-    ? -step * 35
-    : walking
-      ? -step * 22
-      : -Math.sin(frame / 20 + index) * 3;
-
   const is3D = character.style === '3D';
 
   return (
     <div style={{
       textAlign: 'center',
       color: 'white',
-      transform: `translateY(${bodyBounce + entrance}px)`,
+      transform: `translateY(${bounce + entrance}px)`,
       width: 280,
       flexShrink: 0
     }}>
@@ -110,7 +115,7 @@ function Character({ character, frame, index, sceneFrame, action }) {
 
         <ellipse cx="100" cy="275" rx="65" ry="10" fill="#000" opacity=".3" />
 
-        {/* Pernas animadas */}
+        {/* Pernas */}
         <g transform={`rotate(${legLeft} 85 220)`}>
           <path d="M 85 215 L 78 267" stroke="#26334b" strokeWidth="19" strokeLinecap="round" />
           <path d="M 78 267 L 62 271" stroke="#f2f2f2" strokeWidth="13" strokeLinecap="round" />
@@ -127,7 +132,7 @@ function Character({ character, frame, index, sceneFrame, action }) {
           fill={is3D ? `url(#clothes-${index})` : outfit}
         />
 
-        {/* Braços animados */}
+        {/* Braço esquerdo */}
         <g transform={`rotate(${armLeft} 42 184)`}>
           <path
             d="M 42 184 Q 20 207 25 238"
@@ -139,6 +144,7 @@ function Character({ character, frame, index, sceneFrame, action }) {
           <circle cx="25" cy="238" r="9" fill={skin} />
         </g>
 
+        {/* Braço direito */}
         <g transform={`rotate(${armRight} 158 184)`}>
           <path
             d="M 158 184 Q 180 207 175 238"
@@ -150,10 +156,8 @@ function Character({ character, frame, index, sceneFrame, action }) {
           <circle cx="175" cy="238" r="9" fill={skin} />
         </g>
 
-        {/* Pescoço */}
         <rect x="85" y="148" width="30" height="35" rx="12" fill={skin} />
 
-        {/* Cabeça */}
         <ellipse cx="54" cy="100" rx="12" ry="19" fill={skin} />
         <ellipse cx="146" cy="100" rx="12" ry="19" fill={skin} />
 
@@ -165,14 +169,12 @@ function Character({ character, frame, index, sceneFrame, action }) {
           fill={is3D ? `url(#skin-${index})` : skin}
         />
 
-        {/* Cabelo */}
         <path
           d="M 52 91 Q 42 25 100 30 Q 158 25 148 91
              Q 137 63 121 66 Q 94 45 74 70 Q 60 73 52 91 Z"
           fill={hair}
         />
 
-        {/* Olhos */}
         <ellipse cx="82" cy="99" rx="5" ry="7" fill="#171717" />
         <ellipse cx="118" cy="99" rx="5" ry="7" fill="#171717" />
 
@@ -182,7 +184,6 @@ function Character({ character, frame, index, sceneFrame, action }) {
         <path d="M 72 87 Q 82 80 91 87" stroke="#39251e" strokeWidth="3" fill="none" />
         <path d="M 109 87 Q 119 80 128 87" stroke="#39251e" strokeWidth="3" fill="none" />
 
-        {/* Nariz e boca */}
         <path d="M 100 101 L 95 113 Q 100 117 105 113" stroke="#875c48" strokeWidth="2" fill="none" />
         <path d={mouth} stroke="#762f38" strokeWidth="3" strokeLinecap="round" fill="none" />
 
@@ -228,17 +229,15 @@ export default function VideoComposition({
   const sceneText = [
     activeScene?.name,
     activeScene?.description,
-    activeScene?.dialogue,
-    activeScene?.action
+    activeScene?.dialogue
   ].join(' ').toLowerCase();
 
-  const action = activeScene?.action === 'correr' ||
-    /correndo|correr|fugindo|fugir|disparou/.test(sceneText)
+  const action = activeScene?.action ||
+    (/correndo|correr|fugindo/.test(sceneText)
       ? 'correr'
-      : activeScene?.action === 'andar' ||
-        /andando|caminhando|caminhar|caminha/.test(sceneText)
-          ? 'andar'
-          : 'parado';
+      : /andando|caminhando/.test(sceneText)
+        ? 'andar'
+        : 'parado');
 
   const fadeIn = interpolate(
     sceneFrame,
