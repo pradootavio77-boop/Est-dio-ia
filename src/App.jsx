@@ -1,7 +1,7 @@
 
 import React, { useState } from 'react';
 import VideoPlayer from './VideoPlayer.jsx';
-
+import CharacterCreator from './CharacterCreator.jsx';
 export default function App() {
   const [prompt, setPrompt] = useState('');
   const [style, setStyle] = useState('3D');
