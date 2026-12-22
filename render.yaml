@@ -1,0 +1,12 @@
+
+services:
+  - type: web
+    name: estudio-ia-engine
+    runtime: docker
+    plan: free
+    region: ohio
+    healthCheckPath: /api/status
+    envVars:
+      - key: NODE_ENV
+        value: production
+        
