@@ -23,9 +23,9 @@
     "@remotion/cli": "4.0.507",
     "@remotion/bundler": "4.0.507",
     "@remotion/renderer": "4.0.507",
+    "@remotion/web-renderer": "4.0.507",
     "express": "^4.21.2",
     "cors": "^2.8.5",
     "node-edge-tts": "^1.2.12"
   }
 }
-
