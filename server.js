@@ -24,11 +24,37 @@ app.get('/api/status', (req, res) => {
   });
 });
 
+// TESTE DE VOZ
+app.get('/api/testar-voz', async (req, res) => {
+  try {
+    await fs.mkdir(OUTPUT_DIR, { recursive: true });
+
+    const nomeArquivo = `teste-voz-${Date.now()}.mp3`;
+    const caminhoArquivo = path.join(OUTPUT_DIR, nomeArquivo);
+
+    const tts = new EdgeTTS({
+      voice: 'pt-BR-FranciscaNeural',
+      lang: 'pt-BR',
+      timeout: 30000
+    });
+
+    await tts.ttsPromise(
+      'Olá! Eu sou a voz do Estúdio IA. Agora nossas histórias poderão ganhar vida!',
+      caminhoArquivo
+    );
+
+    res.sendFile(caminhoArquivo);
+  } catch (erro) {
+    console.error('Erro no teste de voz:', erro);
+    res.status(500).send('Não foi possível gerar a voz.');
+  }
+});
+
 app.get('/api/personagens', (req, res) => {
   res.json({ personagens: [] });
 });
 
-// Geração de voz
+// GERAÇÃO DE VOZ
 app.post('/api/voz', async (req, res) => {
   try {
     const { texto, voz } = req.body || {};
@@ -87,7 +113,7 @@ app.post('/api/voz', async (req, res) => {
   }
 });
 
-// Geração de vídeo
+// GERAÇÃO DE VÍDEO
 app.post('/api/render', async (req, res) => {
   try {
     const {
