@@ -688,4 +688,154 @@ export default function App() {
                   : audioClips.length
                     ? '🔄 Gerar narração novamente'
                     : '🎙️ Gerar narração das cenas'}
-              </b
+              
+              </button>
+
+              {audioClips.length > 0 && (
+                <p style={{ color: '#64e6bb' }}>
+                  ✓ {audioClips.length} trechos de áudio gerados.
+                </p>
+              )}
+
+              <button
+                style={{ ...buttonStyle, width: '100%', marginTop: 8 }}
+                onClick={() => setAba('previa')}
+              >
+                Assistir prévia
+              </button>
+
+              <button
+                style={{ ...buttonStyle, width: '100%', marginTop: 12 }}
+                disabled={gerando || gerandoAudio}
+                onClick={gerarVideo}
+              >
+                {gerando ? 'Gerando...' : '🎥 Exportar vídeo MP4'}
+              </button>
+            </>
+          )}
+        </section>
+      )}
+
+      {aba === 'previa' && (
+        <section style={{ maxWidth: 1000, margin: 'auto' }}>
+          <h2>🎬 Prévia do vídeo</h2>
+
+          {cenas.length === 0 ? (
+            <p>Crie uma história primeiro para assistir à prévia.</p>
+          ) : (
+            <Player
+              component={VideoComposition}
+              inputProps={propsPrevia}
+              durationInFrames={duracaoPreviaFrames}
+              compositionWidth={1920}
+              compositionHeight={1080}
+              fps={FPS}
+              controls
+              style={{ width: '100%', maxWidth: '100%' }}
+            />
+          )}
+
+          {videoUrl && (
+            <div style={{ marginTop: 20 }}>
+              <h3>Vídeo pronto!</h3>
+              <video src={videoUrl} controls style={{ width: '100%', borderRadius: 12 }} />
+              <a
+                href={videoUrl}
+                download
+                style={{
+                  display: 'block',
+                  marginTop: 15,
+                  color: '#a78bfa',
+                  fontWeight: 'bold'
+                }}
+              >
+                ⬇️ Baixar vídeo MP4
+              </a>
+              <p>Também tentamos guardar uma cópia em Meus vídeos.</p>
+            </div>
+          )}
+        </section>
+      )}
+
+      {aba === 'videos' && (
+        <section style={{ maxWidth: 900, margin: 'auto' }}>
+          <h2>📁 Meus vídeos</h2>
+          <p>Seus vídeos guardados neste aparelho e navegador.</p>
+
+          {videosSalvos.length === 0 ? (
+            <div style={{
+              background: '#18223b',
+              padding: 22,
+              borderRadius: 12,
+              textAlign: 'center'
+            }}>
+              <h3>Nenhum vídeo salvo ainda</h3>
+              <p>Quando você exportar um vídeo, ele aparecerá aqui.</p>
+              <button style={buttonStyle} onClick={() => setAba('projeto')}>
+                Criar meu primeiro vídeo
+              </button>
+            </div>
+          ) : (
+            <>
+              <p>{videosSalvos.length} vídeo(s) salvo(s)</p>
+
+              {videosSalvos.map(video => (
+                <article key={video.id} style={{
+                  background: '#18223b',
+                  padding: 15,
+                  borderRadius: 12,
+                  marginBottom: 18
+                }}>
+                  <h3>{video.titulo}</h3>
+                  <p style={{ color: '#aab4d0' }}>
+                    Salvo em: {new Date(video.data).toLocaleString('pt-BR')}
+                  </p>
+
+                  {urlsVideos[video.id] && (
+                    <video
+                      src={urlsVideos[video.id]}
+                      controls
+                      style={{ width: '100%', borderRadius: 10 }}
+                    />
+                  )}
+
+                  <div style={{
+                    display: 'flex',
+                    gap: 8,
+                    flexWrap: 'wrap',
+                    marginTop: 12
+                  }}>
+                    {urlsVideos[video.id] && (
+                      <a
+                        href={urlsVideos[video.id]}
+                        download={`${video.titulo}.mp4`}
+                        style={{
+                          ...buttonStyle,
+                          textDecoration: 'none',
+                          display: 'inline-block'
+                        }}
+                      >
+                        ⬇️ Baixar
+                      </a>
+                    )}
+
+                    <button style={buttonStyle} onClick={() => mudarNomeVideo(video)}>
+                      ✏️ Renomear
+                    </button>
+
+                    <button
+                      style={{ ...buttonStyle, background: '#b83d55' }}
+                      onClick={() => apagarVideo(video.id)}
+                    >
+                      🗑️ Excluir
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </>
+          )}
+        </section>
+      )}
+    </main>
+  );
+}
