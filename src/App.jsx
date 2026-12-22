@@ -18,8 +18,12 @@ export default function App() {
   const [fundo, setFundo] = useState('#101a35');
   const [duracao, setDuracao] = useState(10);
   const [cenas, setCenas] = useState([]);
+  const [audioClips, setAudioClips] = useState([]);
+  const [voz, setVoz] = useState('pt-BR-FranciscaNeural');
+
   const [mensagem, setMensagem] = useState('');
   const [gerando, setGerando] = useState(false);
+  const [gerandoAudio, setGerandoAudio] = useState(false);
   const [videoUrl, setVideoUrl] = useState('');
 
   useEffect(() => {
@@ -102,10 +106,88 @@ export default function App() {
     setTitulo(historia.title);
     setCenas(historia.scenes);
     setDuracao(historia.scenes.length * 5);
+    setAudioClips([]);
     setVideoUrl('');
+
     setMensagem(
       `História criada com ${historia.scenes.length} cenas e ${personagensDaHistoria.length} personagem(ns)!`
     );
+  }
+
+  async function gerarNarracao() {
+    if (!cenas.length) {
+      setMensagem('Crie uma história primeiro.');
+      return;
+    }
+
+    const cenasComTexto = cenas
+      .map((cena, indice) => ({
+        indice,
+        texto: [cena.description, cena.dialogue]
+          .filter(Boolean)
+          .join('. ')
+          .trim()
+      }))
+      .filter(item => item.texto);
+
+    if (!cenasComTexto.length) {
+      setMensagem('As cenas não possuem texto para narrar.');
+      return;
+    }
+
+    setGerandoAudio(true);
+    setAudioClips([]);
+    setMensagem('Gerando a narração das cenas...');
+
+    try {
+      const novosAudios = [];
+
+      for (let i = 0; i < cenasComTexto.length; i++) {
+        const item = cenasComTexto[i];
+
+        setMensagem(
+          `Gerando voz da cena ${item.indice + 1} de ${cenas.length}...`
+        );
+
+        const resposta = await fetch('/api/voz', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            texto: item.texto,
+            voz
+          })
+        });
+
+        const dados = await resposta.json();
+
+        if (!resposta.ok || !dados.sucesso) {
+          throw new Error(
+            dados.mensagem || `Erro na cena ${item.indice + 1}.`
+          );
+        }
+
+        novosAudios.push({
+          src: `${window.location.origin}${dados.audioUrl}`,
+          fromFrame: item.indice * 5 * 30,
+          durationInFrames: 5 * 30,
+          volume: 1
+        });
+      }
+
+      setAudioClips(novosAudios);
+      setMensagem(
+        `Narração pronta! ${novosAudios.length} trechos de áudio gerados. Abra a prévia e aperte play.`
+      );
+    } catch (erro) {
+      setAudioClips([]);
+      setMensagem(
+        `Não consegui gerar toda a narração: ${erro.message}`
+      );
+    } finally {
+      setGerandoAudio(false);
+    }
   }
 
   async function gerarVideo() {
@@ -135,7 +217,7 @@ export default function App() {
           durationInSeconds: duracao,
           characters: personagensDaHistoria,
           scenes: cenas,
-          audio: null
+          audioClips
         })
       });
 
@@ -424,7 +506,7 @@ export default function App() {
 
           {cenas.map((cena, i) => (
             <article
-              key={cena.id}
+              key={cena.id || i}
               style={{
                 background: '#18223b',
                 padding: 16,
@@ -444,10 +526,50 @@ export default function App() {
             <>
               <p>Duração total: {duracao} segundos</p>
 
+              <label>🎙️ Escolha a voz da narração</label>
+              <select
+                value={voz}
+                onChange={e => setVoz(e.target.value)}
+                style={inputStyle}
+                disabled={gerandoAudio}
+              >
+                <option value="pt-BR-FranciscaNeural">
+                  Francisca — voz feminina
+                </option>
+                <option value="pt-BR-AntonioNeural">
+                  Antonio — voz masculina
+                </option>
+              </select>
+
               <button
                 style={{
                   ...buttonStyle,
-                  width: '100%'
+                  display: 'block',
+                  width: '100%',
+                  marginBottom: 12,
+                  background: '#168b73'
+                }}
+                disabled={gerandoAudio}
+                onClick={gerarNarracao}
+              >
+                {gerandoAudio
+                  ? '🎙️ Gerando narração...'
+                  : audioClips.length
+                    ? '🔄 Gerar narração novamente'
+                    : '🎙️ Gerar narração das cenas'}
+              </button>
+
+              {audioClips.length > 0 && (
+                <p style={{ color: '#64e6bb' }}>
+                  ✓ Narração gerada para {audioClips.length} cenas.
+                </p>
+              )}
+
+              <button
+                style={{
+                  ...buttonStyle,
+                  width: '100%',
+                  marginTop: 8
                 }}
                 onClick={() => setAba('previa')}
               >
@@ -460,7 +582,7 @@ export default function App() {
                   width: '100%',
                   marginTop: 12
                 }}
-                disabled={gerando}
+                disabled={gerando || gerandoAudio}
                 onClick={gerarVideo}
               >
                 {gerando
@@ -491,22 +613,36 @@ export default function App() {
           {!cenas.length ? (
             <p>Crie uma história primeiro.</p>
           ) : (
-            <Player
-              component={VideoComposition}
-              durationInFrames={duracao * 30}
-              compositionWidth={1920}
-              compositionHeight={1080}
-              fps={30}
-              inputProps={{
-                title: titulo,
-                background: fundo,
-                characters: personagensDaHistoria,
-                scenes: cenas,
-                audio: null
-              }}
-              style={{ width: '100%' }}
-              controls
-            />
+            <>
+              <Player
+                component={VideoComposition}
+                durationInFrames={duracao * 30}
+                compositionWidth={1920}
+                compositionHeight={1080}
+                fps={30}
+                inputProps={{
+                  title: titulo,
+                  background: fundo,
+                  characters: personagensDaHistoria,
+                  scenes: cenas,
+                  audioClips
+                }}
+                style={{ width: '100%' }}
+                controls
+              />
+
+              {audioClips.length === 0 && (
+                <p>
+                  Ainda não existe narração. Volte ao projeto e gere a voz.
+                </p>
+              )}
+
+              {audioClips.length > 0 && (
+                <p style={{ color: '#64e6bb' }}>
+                  ✓ Áudio conectado à prévia. Aperte play para ouvir.
+                </p>
+              )}
+            </>
           )}
 
           <button
