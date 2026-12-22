@@ -4,6 +4,12 @@ import { Player } from '@remotion/player';
 import CharacterCreator from './CharacterCreator.jsx';
 import VideoComposition from './VideoComposition.jsx';
 import { generateStory } from './storyEngine.js';
+import {
+  listarVideos,
+  salvarVideo,
+  excluirVideo,
+  renomearVideo
+} from './videoStorage.js';
 
 const FPS = 30;
 const DURACAO_MINIMA_CENA = 5;
@@ -16,7 +22,6 @@ function dividirTexto(texto, limite = LIMITE_TEXTO_AUDIO) {
 
   for (const palavra of palavras) {
     if (!palavra) continue;
-
     const tentativa = parteAtual ? `${parteAtual} ${palavra}` : palavra;
 
     if (tentativa.length > limite) {
@@ -32,9 +37,7 @@ function dividirTexto(texto, limite = LIMITE_TEXTO_AUDIO) {
 }
 
 function limparNomeDaFala(texto) {
-  return String(texto || '')
-    .replace(/^[^:\n]{1,40}:\s*/, '')
-    .trim();
+  return String(texto || '').replace(/^[^:\n]{1,40}:\s*/, '').trim();
 }
 
 function medirDuracaoAudio(src) {
@@ -70,10 +73,7 @@ function medirDuracaoAudio(src) {
       concluir(null, audio.duration);
     };
 
-    audio.onerror = () => {
-      concluir(new Error('Não consegui carregar um dos áudios.'));
-    };
-
+    audio.onerror = () => concluir(new Error('Não consegui carregar um dos áudios.'));
     audio.src = src;
     audio.load();
   });
@@ -101,18 +101,100 @@ export default function App() {
   const [gerandoAudio, setGerandoAudio] = useState(false);
   const [videoUrl, setVideoUrl] = useState('');
 
+  const [videosSalvos, setVideosSalvos] = useState([]);
+  const [urlsVideos, setUrlsVideos] = useState({});
+
   useEffect(() => {
     try {
-      const lista = JSON.parse(
-        localStorage.getItem('estudio-personagens') || '[]'
-      );
+      const lista = JSON.parse(localStorage.getItem('estudio-personagens') || '[]');
       setPersonagens(lista);
       setPersonagensSelecionados(lista.map(p => p.id));
     } catch {
       setPersonagens([]);
       setPersonagensSelecionados([]);
     }
+
+    carregarVideos();
   }, []);
+
+  useEffect(() => {
+    const novasUrls = {};
+
+    videosSalvos.forEach(video => {
+      if (video.blob) {
+        novasUrls[video.id] = URL.createObjectURL(video.blob);
+      }
+    });
+
+    setUrlsVideos(novasUrls);
+
+    return () => {
+      Object.values(novasUrls).forEach(url => URL.revokeObjectURL(url));
+    };
+  }, [videosSalvos]);
+
+  async function carregarVideos() {
+    try {
+      const lista = await listarVideos();
+      setVideosSalvos(lista);
+    } catch (erro) {
+      console.error(erro);
+      setMensagem('Não consegui carregar seus vídeos salvos.');
+    }
+  }
+
+  async function salvarVideoNaBiblioteca(url) {
+    try {
+      setMensagem('Guardando o vídeo em Meus vídeos...');
+
+      const resposta = await fetch(url);
+      if (!resposta.ok) {
+        throw new Error('Não consegui baixar o vídeo para guardar.');
+      }
+
+      const blob = await resposta.blob();
+
+      await salvarVideo({
+        titulo: titulo || 'Meu vídeo',
+        blob,
+        data: new Date().toISOString()
+      });
+
+      await carregarVideos();
+      setMensagem('Vídeo criado e salvo em Meus vídeos!');
+    } catch (erro) {
+      console.error(erro);
+      setMensagem(
+        'O vídeo foi criado, mas não consegui guardá-lo na biblioteca deste aparelho. Baixe o MP4 para não perdê-lo.'
+      );
+    }
+  }
+
+  async function apagarVideo(id) {
+    if (!window.confirm('Deseja excluir este vídeo salvo?')) return;
+
+    try {
+      await excluirVideo(id);
+      await carregarVideos();
+      setMensagem('Vídeo excluído da biblioteca.');
+    } catch (erro) {
+      setMensagem('Não consegui excluir o vídeo.');
+    }
+  }
+
+  async function mudarNomeVideo(video) {
+    const novoTitulo = window.prompt('Digite o novo nome do vídeo:', video.titulo);
+
+    if (!novoTitulo || !novoTitulo.trim()) return;
+
+    try {
+      await renomearVideo(video.id, novoTitulo.trim());
+      await carregarVideos();
+      setMensagem('Nome do vídeo atualizado!');
+    } catch (erro) {
+      setMensagem('Não consegui renomear o vídeo.');
+    }
+  }
 
   function atualizarPersonagens(lista) {
     setPersonagens(lista);
@@ -142,16 +224,10 @@ export default function App() {
   }
 
   function excluirPersonagem(id) {
-    const confirmar = window.confirm(
-      'Deseja realmente excluir este personagem?'
-    );
-
-    if (!confirmar) return;
+    if (!window.confirm('Deseja realmente excluir este personagem?')) return;
 
     atualizarPersonagens(personagens.filter(p => p.id !== id));
-    setPersonagensSelecionados(atual =>
-      atual.filter(item => item !== id)
-    );
+    setPersonagensSelecionados(atual => atual.filter(item => item !== id));
     setMensagem('Personagem excluído!');
   }
 
@@ -172,9 +248,7 @@ export default function App() {
       sceneCount: quantidadeCenas
     });
 
-    const duracoesIniciais = historia.scenes.map(
-      () => DURACAO_MINIMA_CENA
-    );
+    const duracoesIniciais = historia.scenes.map(() => DURACAO_MINIMA_CENA);
 
     setTitulo(historia.title);
     setCenas(historia.scenes);
@@ -196,10 +270,10 @@ export default function App() {
 
     const cenasComTexto = cenas.map((cena, indice) => ({
       indice,
-      texto: [
-        cena.description,
-        limparNomeDaFala(cena.dialogue)
-      ].filter(Boolean).join('. ').trim()
+      texto: [cena.description, limparNomeDaFala(cena.dialogue)]
+        .filter(Boolean)
+        .join('. ')
+        .trim()
     }));
 
     if (!cenasComTexto.some(item => item.texto)) {
@@ -221,9 +295,7 @@ export default function App() {
         let duracaoTotalDaCena = 0;
         const partes = dividirTexto(item.texto);
 
-        setMensagem(
-          `Preparando cena ${item.indice + 1} de ${cenas.length}...`
-        );
+        setMensagem(`Preparando cena ${item.indice + 1} de ${cenas.length}...`);
 
         for (let parteIndex = 0; parteIndex < partes.length; parteIndex++) {
           setMensagem(
@@ -233,18 +305,14 @@ export default function App() {
           const resposta = await fetch('/api/voz', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              texto: partes[parteIndex],
-              voz
-            })
+            body: JSON.stringify({ texto: partes[parteIndex], voz })
           });
 
           const dados = await resposta.json();
 
           if (!resposta.ok || !dados.sucesso || !dados.audioUrl) {
             throw new Error(
-              dados.mensagem ||
-              `Erro ao gerar o áudio da cena ${item.indice + 1}.`
+              dados.mensagem || `Erro ao gerar o áudio da cena ${item.indice + 1}.`
             );
           }
 
@@ -269,14 +337,10 @@ export default function App() {
         );
 
         novasDuracoes.push(duracaoCena);
-
         cursorGeral = inicioCena + Math.ceil(duracaoCena * FPS);
       }
 
-      const duracaoTotal = novasDuracoes.reduce(
-        (total, valor) => total + valor,
-        0
-      );
+      const duracaoTotal = novasDuracoes.reduce((total, valor) => total + valor, 0);
 
       setAudioClips(novosAudios);
       setSceneDurations(novasDuracoes);
@@ -287,9 +351,7 @@ export default function App() {
       );
     } catch (erro) {
       setAudioClips([]);
-      setMensagem(
-        `Não consegui gerar toda a narração: ${erro.message}`
-      );
+      setMensagem(`Não consegui gerar toda a narração: ${erro.message}`);
     } finally {
       setGerandoAudio(false);
     }
@@ -331,8 +393,9 @@ export default function App() {
         throw new Error(dados.mensagem || 'Erro ao gerar vídeo.');
       }
 
-      setVideoUrl(dados.videoUrl);
-      setMensagem('Vídeo criado com sucesso!');
+      const urlCompleta = new URL(dados.videoUrl, window.location.origin).href;
+      setVideoUrl(urlCompleta);
+      await salvarVideoNaBiblioteca(urlCompleta);
     } catch (erro) {
       setMensagem(erro.message);
     } finally {
@@ -405,11 +468,15 @@ export default function App() {
           ['personagens', 'Personagens'],
           ['criar', 'Criar personagem'],
           ['projeto', 'Criar história'],
-          ['previa', 'Prévia do vídeo']
+          ['previa', 'Prévia do vídeo'],
+          ['videos', '📁 Meus vídeos']
         ].map(([id, nome]) => (
           <button
             key={id}
-            onClick={() => setAba(id)}
+            onClick={() => {
+              setAba(id);
+              if (id === 'videos') carregarVideos();
+            }}
             style={{
               ...buttonStyle,
               background: aba === id ? '#7547ff' : '#202943'
@@ -434,13 +501,8 @@ export default function App() {
       {aba === 'inicio' && (
         <section style={{ textAlign: 'center' }}>
           <h2>Bem-vindo ao Estúdio IA!</h2>
-          <p>
-            Crie personagens, invente histórias e transforme tudo em vídeo.
-          </p>
-          <button
-            style={buttonStyle}
-            onClick={() => setAba('projeto')}
-          >
+          <p>Crie personagens, invente histórias e transforme tudo em vídeo.</p>
+          <button style={buttonStyle} onClick={() => setAba('projeto')}>
             Começar uma história
           </button>
         </section>
@@ -462,31 +524,21 @@ export default function App() {
             <p>Você ainda não criou personagens.</p>
           ) : (
             personagens.map((p, i) => (
-              <article
-                key={p.id || i}
-                style={{
-                  background: '#18223b',
-                  padding: 15,
-                  borderRadius: 12,
-                  marginBottom: 12
-                }}
-              >
+              <article key={p.id || i} style={{
+                background: '#18223b',
+                padding: 15,
+                borderRadius: 12,
+                marginBottom: 12
+              }}>
                 <h3>{p.name || 'Personagem sem nome'}</h3>
                 <p>{p.description || 'Sem descrição'}</p>
                 <p>Estilo: {p.style || 'Não informado'}</p>
 
-                <div style={{
-                  display: 'flex',
-                  gap: 10,
-                  flexWrap: 'wrap'
-                }}>
-                  <button
-                    style={buttonStyle}
-                    onClick={() => {
-                      setPersonagemEditando(p);
-                      setAba('criar');
-                    }}
-                  >
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <button style={buttonStyle} onClick={() => {
+                    setPersonagemEditando(p);
+                    setAba('criar');
+                  }}>
                     ✏️ Editar
                   </button>
 
@@ -501,13 +553,10 @@ export default function App() {
             ))
           )}
 
-          <button
-            style={buttonStyle}
-            onClick={() => {
-              setPersonagemEditando(null);
-              setAba('criar');
-            }}
-          >
+          <button style={buttonStyle} onClick={() => {
+            setPersonagemEditando(null);
+            setAba('criar');
+          }}>
             Adicionar personagem
           </button>
         </section>
@@ -527,15 +576,10 @@ export default function App() {
           />
 
           <label>Gênero</label>
-          <select
-            value={genero}
-            onChange={e => setGenero(e.target.value)}
-            style={inputStyle}
-          >
-            {[
-              'Aventura', 'Comédia', 'Fantasia',
-              'Drama', 'Terror', 'Romance'
-            ].map(x => <option key={x}>{x}</option>)}
+          <select value={genero} onChange={e => setGenero(e.target.value)} style={inputStyle}>
+            {['Aventura', 'Comédia', 'Fantasia', 'Drama', 'Terror', 'Romance'].map(x =>
+              <option key={x}>{x}</option>
+            )}
           </select>
 
           <label>Quantidade de cenas</label>
@@ -550,41 +594,27 @@ export default function App() {
           </select>
 
           <label>Título do vídeo</label>
-          <input
-            value={titulo}
-            onChange={e => setTitulo(e.target.value)}
-            style={inputStyle}
-          />
+          <input value={titulo} onChange={e => setTitulo(e.target.value)} style={inputStyle} />
 
           <label>Cor de fundo</label>
-          <input
-            type="color"
-            value={fundo}
-            onChange={e => setFundo(e.target.value)}
-          />
+          <input type="color" value={fundo} onChange={e => setFundo(e.target.value)} />
 
           <h3>🎭 Escolha os personagens da história</h3>
 
           {personagens.length === 0 ? (
-            <p>
-              Você ainda não tem personagens.
-              Crie um na aba Personagens.
-            </p>
+            <p>Você ainda não tem personagens. Crie um na aba Personagens.</p>
           ) : (
             personagens.map(p => (
-              <label
-                key={p.id}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 12,
-                  padding: 12,
-                  marginBottom: 8,
-                  background: '#18223b',
-                  borderRadius: 8,
-                  cursor: 'pointer'
-                }}
-              >
+              <label key={p.id} style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 12,
+                padding: 12,
+                marginBottom: 8,
+                background: '#18223b',
+                borderRadius: 8,
+                cursor: 'pointer'
+              }}>
                 <input
                   type="checkbox"
                   checked={personagensSelecionados.includes(p.id)}
@@ -604,27 +634,19 @@ export default function App() {
           <p>Personagens escolhidos: {personagensDaHistoria.length}</p>
 
           <button
-            style={{
-              ...buttonStyle,
-              display: 'block',
-              width: '100%',
-              marginTop: 20
-            }}
+            style={{ ...buttonStyle, display: 'block', width: '100%', marginTop: 20 }}
             onClick={criarHistoria}
           >
             ✨ Criar história e cenas
           </button>
 
           {cenas.map((cena, i) => (
-            <article
-              key={cena.id || i}
-              style={{
-                background: '#18223b',
-                padding: 16,
-                borderRadius: 12,
-                marginTop: 12
-              }}
-            >
+            <article key={cena.id || i} style={{
+              background: '#18223b',
+              padding: 16,
+              borderRadius: 12,
+              marginTop: 12
+            }}>
               <h3>{i + 1}. {cena.name}</h3>
               <p>{cena.description}</p>
               <p>💬 {cena.dialogue}</p>
@@ -646,12 +668,8 @@ export default function App() {
                 style={inputStyle}
                 disabled={gerandoAudio}
               >
-                <option value="pt-BR-FranciscaNeural">
-                  Francisca — voz feminina
-                </option>
-                <option value="pt-BR-AntonioNeural">
-                  Antonio — voz masculina
-                </option>
+                <option value="pt-BR-FranciscaNeural">Francisca — voz feminina</option>
+                <option value="pt-BR-AntonioNeural">Antonio — voz masculina</option>
               </select>
 
               <button
@@ -670,87 +688,4 @@ export default function App() {
                   : audioClips.length
                     ? '🔄 Gerar narração novamente'
                     : '🎙️ Gerar narração das cenas'}
-              </button>
-
-              {audioClips.length > 0 && (
-                <p style={{ color: '#64e6bb' }}>
-                  ✓ {audioClips.length} trechos de áudio gerados.
-                </p>
-              )}
-
-              <button
-                style={{
-                  ...buttonStyle,
-                  width: '100%',
-                  marginTop: 8
-                }}
-                onClick={() => setAba('previa')}
-              >
-                Assistir prévia
-              </button>
-
-              <button
-                style={{
-                  ...buttonStyle,
-                  width: '100%',
-                  marginTop: 12
-                }}
-                disabled={gerando || gerandoAudio}
-                onClick={gerarVideo}
-              >
-                {gerando ? 'Gerando...' : '🎥 Exportar vídeo MP4'}
-              </button>
-            </>
-          )}
-        </section>
-      )}
-
-      {aba === 'previa' && (
-        <section style={{ maxWidth: 1000, margin: 'auto' }}>
-          <h2>🎬 Prévia do vídeo</h2>
-
-          {cenas.length === 0 ? (
-            <p>Crie uma história primeiro para assistir à prévia.</p>
-          ) : (
-            <Player
-              component={VideoComposition}
-              inputProps={propsPrevia}
-              durationInFrames={duracaoPreviaFrames}
-              compositionWidth={1920}
-              compositionHeight={1080}
-              fps={FPS}
-              controls
-              style={{
-                width: '100%',
-                     maxWidth: '100%'
-              }}
-            />
-          )}
-
-          {videoUrl && (
-            <div style={{ marginTop: 20 }}>
-              <h3>Vídeo pronto!</h3>
-              <video
-                src={videoUrl}
-                controls
-                style={{ width: '100%', borderRadius: 12 }}
-              />
-              <a
-                href={videoUrl}
-                download
-                style={{
-                  display: 'block',
-                  marginTop: 15,
-                  color: '#a78bfa',
-                  fontWeight: 'bold'
-                }}
-              >
-                ⬇️ Baixar vídeo MP4
-              </a>
-            </div>
-          )}
-        </section>
-      )}
-    </main>
-  );
-}
+              </b
