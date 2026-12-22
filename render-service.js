@@ -1,3 +1,4 @@
+
 import { bundle } from '@remotion/bundler';
 import { renderMedia, selectComposition } from '@remotion/renderer';
 import fs from 'node:fs/promises';
@@ -12,7 +13,8 @@ export async function renderVideo({
   durationInSeconds = 10,
   characters = [],
   scenes = [],
-  audio = null
+  sceneDurations = [],
+  audioClips = []
 }) {
   await fs.mkdir(OUTPUT_DIR, { recursive: true });
 
@@ -25,7 +27,8 @@ export async function renderVideo({
     background,
     characters,
     scenes,
-    audio
+    sceneDurations,
+    audioClips
   };
 
   const composition = await selectComposition({
@@ -34,9 +37,22 @@ export async function renderVideo({
     inputProps
   });
 
+  const duracaoCalculada = sceneDurations.length
+    ? sceneDurations.reduce(
+        (total, valor) =>
+          total + Math.max(1, Number(valor) || 5),
+        0
+      )
+    : durationInSeconds;
+
+  const duracaoFinal = Math.min(
+    1800,
+    Math.max(1, Number(duracaoCalculada) || 10)
+  );
+
   const durationInFrames = Math.max(
     1,
-    Math.round(durationInSeconds * composition.fps)
+    Math.ceil(duracaoFinal * composition.fps)
   );
 
   const fileName = `video-${Date.now()}.mp4`;
@@ -49,7 +65,9 @@ export async function renderVideo({
     },
     serveUrl,
     codec: 'h264',
-    outputLocation
+    audioCodec: 'aac',
+    outputLocation,
+    inputProps
   });
 
   return { fileName, outputLocation };
