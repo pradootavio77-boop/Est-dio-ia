@@ -5,10 +5,11 @@ import {
   Audio,
   useCurrentFrame,
   useVideoConfig,
-  interpolate
+  interpolate,
+  Easing
 } from 'remotion';
 
-function Character({ character, frame, index }) {
+function Character({ character, frame, index, sceneFrame }) {
   const hairColors = {
     Preto: '#17151c',
     Castanho: '#59351f',
@@ -37,15 +38,23 @@ function Character({ character, frame, index }) {
   const outfit = clothes[character.outfit] || clothes.Casual;
   const mouth = mouths[character.expression] || mouths.Feliz;
 
-  const movement = Math.sin(frame / 12 + index) * 10;
+  const movement = Math.sin(frame / 12 + index) * 9;
+  const entrance = interpolate(
+    sceneFrame,
+    [0, 18],
+    [100, 0],
+    { extrapolateRight: 'clamp', easing: Easing.out(Easing.cubic) }
+  );
+
   const is3D = character.style === '3D';
 
   return (
     <div style={{
       textAlign: 'center',
       color: 'white',
-      transform: `translateY(${movement}px)`,
-      width: 280
+      transform: `translateY(${movement + entrance}px)`,
+      width: 280,
+      flexShrink: 0
     }}>
       <svg viewBox="0 0 200 260" width="100%" height="300">
         <defs>
@@ -59,7 +68,7 @@ function Character({ character, frame, index }) {
           </linearGradient>
         </defs>
 
-        <ellipse cx="100" cy="235" rx="75" ry="15" fill="#000" opacity=".25" />
+        <ellipse cx="100" cy="235" rx="75" ry="15" fill="#000" opacity=".3" />
 
         <path
           d="M 25 255 Q 30 174 100 168 Q 170 174 175 255 Z"
@@ -67,7 +76,6 @@ function Character({ character, frame, index }) {
         />
 
         <rect x="85" y="148" width="30" height="35" rx="12" fill={skin} />
-
         <ellipse cx="54" cy="100" rx="12" ry="19" fill={skin} />
         <ellipse cx="146" cy="100" rx="12" ry="19" fill={skin} />
 
@@ -95,7 +103,6 @@ function Character({ character, frame, index }) {
         <path d="M 109 87 Q 119 80 128 87" stroke="#39251e" strokeWidth="3" fill="none" />
 
         <path d="M 100 101 L 95 113 Q 100 117 105 113" stroke="#875c48" strokeWidth="2" fill="none" />
-
         <path d={mouth} stroke="#762f38" strokeWidth="3" strokeLinecap="round" fill="none" />
 
         {is3D && (
@@ -128,31 +135,48 @@ export default function VideoComposition({
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
-  const entrance = interpolate(
-    frame % (fps * 5),
-    [0, Math.max(1, fps * 0.7)],
+  const framesPerScene = fps * 5;
+  const sceneIndex = scenes.length > 0
+    ? Math.min(scenes.length - 1, Math.floor(frame / framesPerScene))
+    : 0;
+
+  const sceneFrame = frame % framesPerScene;
+
+  const activeScene = scenes[sceneIndex] || null;
+
+  const fadeIn = interpolate(
+    sceneFrame,
+    [0, 15],
     [0, 1],
+    { extrapolateRight: 'clamp', easing: Easing.out(Easing.cubic) }
+  );
+
+  const fadeOut = interpolate(
+    sceneFrame,
+    [framesPerScene - 15, framesPerScene],
+    [1, 0],
+    { extrapolateLeft: 'clamp' }
+  );
+
+  const sceneOpacity = Math.min(fadeIn, fadeOut);
+
+  const zoom = interpolate(
+    sceneFrame,
+    [0, framesPerScene],
+    [1, 1.09],
     { extrapolateRight: 'clamp' }
   );
 
-  const sceneIndex = Math.min(
-    scenes.length - 1,
-    Math.floor(frame / (fps * 5))
-  );
+  const cameraX = Math.sin(sceneFrame / 55 + sceneIndex) * 18;
+  const cameraY = Math.cos(sceneFrame / 65 + sceneIndex) * 8;
 
-  const activeScene = scenes.length > 0
-    ? scenes[Math.max(0, sceneIndex)]
-    : null;
+  const dialogue = activeScene?.dialogue || '';
 
   return (
-    <AbsoluteFill
-      style={{
-        background: activeScene?.background || background,
-        justifyContent: 'center',
-        alignItems: 'center',
-        overflow: 'hidden'
-      }}
-    >
+    <AbsoluteFill style={{
+      background: activeScene?.background || background,
+      overflow: 'hidden'
+    }}>
       {audio?.src && (
         <Audio
           src={audio.src}
@@ -160,85 +184,140 @@ export default function VideoComposition({
         />
       )}
 
+      <AbsoluteFill style={{
+        background: `
+          radial-gradient(circle at 50% 40%, rgba(255,255,255,.12), transparent 50%),
+          linear-gradient(135deg, ${activeScene?.background || background}, #080d1c)
+        `
+      }} />
+
+      <AbsoluteFill style={{
+        opacity: .16,
+        backgroundImage: 'radial-gradient(white 1px, transparent 1px)',
+        backgroundSize: '65px 65px',
+        transform: `translate(${cameraX}px, ${cameraY}px)`
+      }} />
+
       <div style={{
         position: 'absolute',
-        top: 65,
-        width: '90%',
-        color: 'white',
-        fontSize: 64,
-        fontWeight: 900,
+        inset: 0,
+        background: 'linear-gradient(to bottom, rgba(0,0,0,.5), transparent 35%, transparent 70%, rgba(0,0,0,.65))'
+      }} />
+
+      <div style={{
+        position: 'absolute',
+        top: 0,
+        height: 55,
+        width: '100%',
+        background: '#000',
+        zIndex: 5
+      }} />
+
+      <div style={{
+        position: 'absolute',
+        bottom: 0,
+        height: 55,
+        width: '100%',
+        background: '#000',
+        zIndex: 5
+      }} />
+
+      <div style={{
+        position: 'absolute',
+        top: 75,
+        width: '100%',
         textAlign: 'center',
-        opacity: entrance,
-        textShadow: '0 4px 15px #000'
+        color: 'white',
+        fontSize: 58,
+        fontWeight: 900,
+        letterSpacing: 2,
+        textShadow: '0 5px 15px #000',
+        zIndex: 3,
+        opacity: sceneOpacity
       }}>
         {activeScene?.name || title}
       </div>
 
       <div style={{
+        position: 'absolute',
+        top: 175,
+        left: 0,
+        right: 0,
+        bottom: 200,
         display: 'flex',
         justifyContent: 'center',
         alignItems: 'center',
-        gap: 35,
-        marginTop: 80,
-        opacity: entrance,
-        transform: `scale(${0.95 + entrance * 0.05})`
+        transform: `translate(${cameraX}px, ${cameraY}px) scale(${zoom})`,
+        transformOrigin: 'center center',
+        opacity: sceneOpacity
       }}>
-        {characters.map((character, index) => (
-          <Character
-            key={character.id || index}
-            character={character}
-            frame={frame}
-            index={index}
-          />
-        ))}
+        <div style={{
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+          gap: 35
+        }}>
+          {characters.map((character, index) => (
+            <Character
+              key={character.id || index}
+              character={character}
+              frame={frame}
+              index={index}
+              sceneFrame={sceneFrame}
+            />
+          ))}
+        </div>
       </div>
 
       {activeScene?.description && (
         <div style={{
           position: 'absolute',
-          bottom: 190,
+          bottom: 195,
+          left: '8%',
+          width: '84%',
           color: 'white',
-          fontSize: 30,
+          fontSize: 27,
+          fontWeight: 600,
           textAlign: 'center',
-          width: '85%',
-          opacity: entrance,
-          textShadow: '0 2px 8px #000'
+          textShadow: '0 3px 10px #000',
+          opacity: sceneOpacity,
+          zIndex: 3
         }}>
           {activeScene.description}
         </div>
       )}
 
-      {activeScene?.dialogue && (
+      {dialogue && (
         <div style={{
           position: 'absolute',
-          bottom: 55,
+          bottom: 75,
           left: '8%',
           width: '84%',
           boxSizing: 'border-box',
-          padding: '22px 30px',
-          borderRadius: 24,
-          background: 'rgba(5, 10, 25, 0.88)',
-          border: '2px solid rgba(255,255,255,0.35)',
+          padding: '20px 28px',
+          borderRadius: 22,
+          background: 'rgba(5, 10, 25, .92)',
+          border: '2px solid rgba(255,255,255,.5)',
           color: 'white',
-          fontSize: 32,
+          fontSize: 29,
           fontWeight: 'bold',
           textAlign: 'center',
-          opacity: entrance
+          opacity: sceneOpacity,
+          zIndex: 4,
+          boxShadow: '0 8px 30px rgba(0,0,0,.4)'
         }}>
-          💬 {activeScene.dialogue}
+          💬 {dialogue}
         </div>
       )}
 
-      {!activeScene && (
-        <div style={{
-          position: 'absolute',
-          bottom: 90,
-          color: 'white',
-          fontSize: 30
-        }}>
-          {title}
-        </div>
-      )}
+      <div style={{
+        position: 'absolute',
+        inset: 0,
+        background: '#000',
+        opacity: 1 - sceneOpacity,
+        pointerEvents: 'none',
+        zIndex: 6
+      }} />
     </AbsoluteFill>
   );
 }
