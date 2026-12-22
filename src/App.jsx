@@ -17,21 +17,7 @@ function dividirTexto(texto, limite = LIMITE_TEXTO_AUDIO) {
   for (const palavra of palavras) {
     if (!palavra) continue;
 
-    if (palavra.length > limite) {
-      if (parteAtual) {
-        partes.push(parteAtual);
-        parteAtual = '';
-      }
-
-      for (let i = 0; i < palavra.length; i += limite) {
-        partes.push(palavra.slice(i, i + limite));
-      }
-      continue;
-    }
-
-    const tentativa = parteAtual
-      ? `${parteAtual} ${palavra}`
-      : palavra;
+    const tentativa = parteAtual ? `${parteAtual} ${palavra}` : palavra;
 
     if (tentativa.length > limite) {
       if (parteAtual) partes.push(parteAtual);
@@ -43,6 +29,12 @@ function dividirTexto(texto, limite = LIMITE_TEXTO_AUDIO) {
 
   if (parteAtual) partes.push(parteAtual);
   return partes;
+}
+
+function limparNomeDaFala(texto) {
+  return String(texto || '')
+    .replace(/^[^:\n]{1,40}:\s*/, '')
+    .trim();
 }
 
 function medirDuracaoAudio(src) {
@@ -61,7 +53,6 @@ function medirDuracaoAudio(src) {
       finalizado = true;
       clearTimeout(limite);
       limpar();
-
       if (erro) reject(erro);
       else resolve(duracao);
     };
@@ -71,7 +62,6 @@ function medirDuracaoAudio(src) {
     }, 60000);
 
     audio.preload = 'metadata';
-
     audio.onloadedmetadata = () => {
       if (!Number.isFinite(audio.duration) || audio.duration <= 0) {
         concluir(new Error('Não consegui medir a duração do áudio.'));
@@ -116,7 +106,6 @@ export default function App() {
       const lista = JSON.parse(
         localStorage.getItem('estudio-personagens') || '[]'
       );
-
       setPersonagens(lista);
       setPersonagensSelecionados(lista.map(p => p.id));
     } catch {
@@ -127,10 +116,7 @@ export default function App() {
 
   function atualizarPersonagens(lista) {
     setPersonagens(lista);
-    localStorage.setItem(
-      'estudio-personagens',
-      JSON.stringify(lista)
-    );
+    localStorage.setItem('estudio-personagens', JSON.stringify(lista));
   }
 
   function salvarPersonagem(personagem) {
@@ -163,11 +149,9 @@ export default function App() {
     if (!confirmar) return;
 
     atualizarPersonagens(personagens.filter(p => p.id !== id));
-
     setPersonagensSelecionados(atual =>
       atual.filter(item => item !== id)
     );
-
     setMensagem('Personagem excluído!');
   }
 
@@ -212,10 +196,10 @@ export default function App() {
 
     const cenasComTexto = cenas.map((cena, indice) => ({
       indice,
-      texto: [cena.description, cena.dialogue]
-        .filter(Boolean)
-        .join('. ')
-        .trim()
+      texto: [
+        cena.description,
+        limparNomeDaFala(cena.dialogue)
+      ].filter(Boolean).join('. ').trim()
     }));
 
     if (!cenasComTexto.some(item => item.texto)) {
@@ -230,13 +214,11 @@ export default function App() {
     try {
       const novosAudios = [];
       const novasDuracoes = [];
-
       let cursorGeral = 0;
 
       for (const item of cenasComTexto) {
         const inicioCena = cursorGeral;
         let duracaoTotalDaCena = 0;
-
         const partes = dividirTexto(item.texto);
 
         setMensagem(
@@ -250,9 +232,7 @@ export default function App() {
 
           const resposta = await fetch('/api/voz', {
             method: 'POST',
-            headers: {
-              'Content-Type': 'application/json'
-            },
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               texto: partes[parteIndex],
               voz
@@ -270,11 +250,7 @@ export default function App() {
 
           const src = `${window.location.origin}${dados.audioUrl}`;
           const duracaoAudio = await medirDuracaoAudio(src);
-
-          const framesAudio = Math.max(
-            1,
-            Math.ceil(duracaoAudio * FPS)
-          );
+          const framesAudio = Math.max(1, Math.ceil(duracaoAudio * FPS));
 
           novosAudios.push({
             src,
@@ -294,10 +270,7 @@ export default function App() {
 
         novasDuracoes.push(duracaoCena);
 
-        // Avança o relógio mesmo quando a cena não tem narração.
-        cursorGeral = inicioCena + Math.ceil(
-          duracaoCena * FPS
-        );
+        cursorGeral = inicioCena + Math.ceil(duracaoCena * FPS);
       }
 
       const duracaoTotal = novasDuracoes.reduce(
@@ -340,9 +313,7 @@ export default function App() {
     try {
       const resposta = await fetch('/api/render', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: titulo,
           background: fundo,
@@ -357,9 +328,7 @@ export default function App() {
       const dados = await resposta.json();
 
       if (!resposta.ok || !dados.sucesso) {
-        throw new Error(
-          dados.mensagem || 'Erro ao gerar vídeo.'
-        );
+        throw new Error(dados.mensagem || 'Erro ao gerar vídeo.');
       }
 
       setVideoUrl(dados.videoUrl);
@@ -419,10 +388,7 @@ export default function App() {
       fontFamily: 'Arial, sans-serif',
       padding: 20
     }}>
-      <header style={{
-        textAlign: 'center',
-        marginBottom: 25
-      }}>
+      <header style={{ textAlign: 'center', marginBottom: 25 }}>
         <h1>🎬 Estúdio IA</h1>
         <p>Seu estúdio de criação de vídeos</p>
       </header>
@@ -453,6 +419,17 @@ export default function App() {
           </button>
         ))}
       </nav>
+
+      {mensagem && (
+        <p style={{
+          background: '#18223b',
+          padding: 12,
+          borderRadius: 8,
+          textAlign: 'center'
+        }}>
+          {mensagem}
+        </p>
+      )}
 
       {aba === 'inicio' && (
         <section style={{ textAlign: 'center' }}>
@@ -514,10 +491,7 @@ export default function App() {
                   </button>
 
                   <button
-                    style={{
-                      ...buttonStyle,
-                      background: '#b83d55'
-                    }}
+                    style={{ ...buttonStyle, background: '#b83d55' }}
                     onClick={() => excluirPersonagem(p.id)}
                   >
                     🗑️ Excluir
@@ -540,10 +514,7 @@ export default function App() {
       )}
 
       {aba === 'projeto' && (
-        <section style={{
-          maxWidth: 650,
-          margin: 'auto'
-        }}>
+        <section style={{ maxWidth: 650, margin: 'auto' }}>
           <h2>📖 Criador de histórias</h2>
 
           <label>Qual é a história?</label>
@@ -562,23 +533,15 @@ export default function App() {
             style={inputStyle}
           >
             {[
-              'Aventura',
-              'Comédia',
-              'Fantasia',
-              'Drama',
-              'Terror',
-              'Romance'
-            ].map(x => (
-              <option key={x}>{x}</option>
-            ))}
+              'Aventura', 'Comédia', 'Fantasia',
+              'Drama', 'Terror', 'Romance'
+            ].map(x => <option key={x}>{x}</option>)}
           </select>
 
           <label>Quantidade de cenas</label>
           <select
             value={quantidadeCenas}
-            onChange={e =>
-              setQuantidadeCenas(Number(e.target.value))
-            }
+            onChange={e => setQuantidadeCenas(Number(e.target.value))}
             style={inputStyle}
           >
             <option value={5}>5 cenas</option>
@@ -638,9 +601,7 @@ export default function App() {
             ))
           )}
 
-          <p>
-            Personagens escolhidos: {personagensDaHistoria.length}
-          </p>
+          <p>Personagens escolhidos: {personagensDaHistoria.length}</p>
 
           <button
             style={{
@@ -676,9 +637,7 @@ export default function App() {
 
           {cenas.length > 0 && (
             <>
-              <p>
-                Duração total: {duracao.toFixed(1)} segundos
-              </p>
+              <p>Duração total: {duracao.toFixed(1)} segundos</p>
 
               <label>🎙️ Escolha a voz da narração</label>
               <select
@@ -739,9 +698,7 @@ export default function App() {
                 disabled={gerando || gerandoAudio}
                 onClick={gerarVideo}
               >
-                {gerando
-                  ? 'Gerando...'
-                  : '🎥 Exportar vídeo MP4'}
+                {gerando ? 'Gerando...' : '🎥 Exportar vídeo MP4'}
               </button>
             </>
           )}
@@ -749,8 +706,20 @@ export default function App() {
       )}
 
       {aba === 'previa' && (
-        <section style={{
-          maxWidth: 1000,
-          margin: 'auto'
-        }}>
-    
+        <section style={{ maxWidth: 1000, margin: 'auto' }}>
+          <h2>🎬 Prévia do vídeo</h2>
+
+          {cenas.length === 0 ? (
+            <p>Crie uma história primeiro para assistir à prévia.</p>
+          ) : (
+            <Player
+              component={VideoComposition}
+              inputProps={propsPrevia}
+              durationInFrames={duracaoPreviaFrames}
+              compositionWidth={1920}
+              compositionHeight={1080}
+              fps={FPS}
+              controls
+              style={{
+                width: '100%',
+     
