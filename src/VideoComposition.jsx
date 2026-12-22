@@ -1,14 +1,12 @@
-
-import React from 'react';
 import {
   AbsoluteFill,
-  Audio,
   Sequence,
   useCurrentFrame,
   useVideoConfig,
   interpolate,
   Easing
 } from 'remotion';
+import { Audio } from '@remotion/media';
 
 function Character({ character, frame, index, sceneFrame, action, talking }) {
   const hairColors = {
