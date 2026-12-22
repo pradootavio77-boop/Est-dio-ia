@@ -8,6 +8,116 @@ import {
   interpolate
 } from 'remotion';
 
+function Character({ character, frame, index }) {
+  const hairColors = {
+    Preto: '#17151c',
+    Castanho: '#59351f',
+    Loiro: '#e5bd55',
+    Ruivo: '#b84e27',
+    Colorido: '#9b55df'
+  };
+
+  const clothes = {
+    Casual: '#3978d8',
+    Social: '#252b40',
+    Esportivo: '#20a879',
+    Fantasia: '#8c48c9',
+    Futurista: '#27b8d4'
+  };
+
+  const mouths = {
+    Feliz: 'M 83 116 Q 100 133 117 116',
+    Sério: 'M 85 121 L 115 121',
+    Triste: 'M 83 130 Q 100 112 117 130',
+    Surpreso: 'M 94 117 Q 100 139 106 117'
+  };
+
+  const skin = character.skin || '#c68658';
+  const hair = hairColors[character.hair] || hairColors.Preto;
+  const outfit = clothes[character.outfit] || clothes.Casual;
+  const mouth = mouths[character.expression] || mouths.Feliz;
+
+  const movement = Math.sin(frame / 12 + index) * 10;
+  const is3D = character.style === '3D';
+
+  return (
+    <div style={{
+      textAlign: 'center',
+      color: 'white',
+      transform: `translateY(${movement}px)`,
+      width: 280
+    }}>
+      <svg viewBox="0 0 200 260" width="100%" height="300">
+        <defs>
+          <linearGradient id={`skin-${index}`} x1="0" x2="1" y1="0" y2="1">
+            <stop offset="0%" stopColor={skin} />
+            <stop offset="100%" stopColor="#80513b" />
+          </linearGradient>
+          <linearGradient id={`clothes-${index}`} x1="0" x2="1">
+            <stop offset="0%" stopColor={outfit} />
+            <stop offset="100%" stopColor="#17213b" />
+          </linearGradient>
+        </defs>
+
+        <ellipse cx="100" cy="235" rx="75" ry="15" fill="#000" opacity=".25" />
+
+        <path
+          d="M 25 255 Q 30 174 100 168 Q 170 174 175 255 Z"
+          fill={is3D ? `url(#clothes-${index})` : outfit}
+        />
+
+        <rect x="85" y="148" width="30" height="35" rx="12" fill={skin} />
+
+        <ellipse cx="54" cy="100" rx="12" ry="19" fill={skin} />
+        <ellipse cx="146" cy="100" rx="12" ry="19" fill={skin} />
+
+        <ellipse
+          cx="100"
+          cy="100"
+          rx="48"
+          ry="64"
+          fill={is3D ? `url(#skin-${index})` : skin}
+        />
+
+        <path
+          d="M 52 91 Q 42 25 100 30 Q 158 25 148 91
+             Q 137 63 121 66 Q 94 45 74 70 Q 60 73 52 91 Z"
+          fill={hair}
+        />
+
+        <ellipse cx="82" cy="99" rx="5" ry="7" fill="#171717" />
+        <ellipse cx="118" cy="99" rx="5" ry="7" fill="#171717" />
+
+        <circle cx="84" cy="97" r="1.7" fill="white" />
+        <circle cx="120" cy="97" r="1.7" fill="white" />
+
+        <path d="M 72 87 Q 82 80 91 87" stroke="#39251e" strokeWidth="3" fill="none" />
+        <path d="M 109 87 Q 119 80 128 87" stroke="#39251e" strokeWidth="3" fill="none" />
+
+        <path d="M 100 101 L 95 113 Q 100 117 105 113" stroke="#875c48" strokeWidth="2" fill="none" />
+
+        <path d={mouth} stroke="#762f38" strokeWidth="3" strokeLinecap="round" fill="none" />
+
+        {is3D && (
+          <ellipse cx="78" cy="75" rx="12" ry="5" fill="white" opacity=".18" />
+        )}
+      </svg>
+
+      <h2 style={{
+        fontSize: 30,
+        margin: 0,
+        textShadow: '0 3px 8px #000'
+      }}>
+        {character.name}
+      </h2>
+
+      <p style={{ opacity: .8, fontSize: 17 }}>
+        {character.style} • {character.outfit}
+      </p>
+    </div>
+  );
+}
+
 export default function VideoComposition({
   title = 'Meu vídeo',
   background = '#101a35',
@@ -45,18 +155,16 @@ export default function VideoComposition({
         />
       )}
 
-      <div
-        style={{
-          position: 'absolute',
-          top: 70,
-          width: '90%',
-          color: 'white',
-          fontSize: 64,
-          fontWeight: 900,
-          textAlign: 'center',
-          opacity: entrance
-        }}
-      >
+      <div style={{
+        position: 'absolute',
+        top: 65,
+        width: '90%',
+        color: 'white',
+        fontSize: 64,
+        fontWeight: 900,
+        textAlign: 'center',
+        opacity: entrance
+      }}>
         {activeScene?.name || title}
       </div>
 
@@ -64,47 +172,18 @@ export default function VideoComposition({
         display: 'flex',
         justifyContent: 'center',
         alignItems: 'center',
-        gap: 50,
-        marginTop: 100
+        gap: 35,
+        marginTop: 100,
+        opacity: entrance,
+        transform: `scale(${0.95 + entrance * 0.05})`
       }}>
         {characters.map((character, index) => (
-          <div
+          <Character
             key={character.id || index}
-            style={{
-              textAlign: 'center',
-              color: 'white',
-              opacity: entrance,
-              transform: `translateY(${Math.sin(frame / 12 + index) * 12}px)`
-            }}
-          >
-            {character.photo ? (
-              <img
-                src={character.photo}
-                alt={character.name}
-                style={{
-                  width: 280,
-                  height: 350,
-                  objectFit: 'contain',
-                  borderRadius: 20
-                }}
-              />
-            ) : (
-              <div style={{
-                width: 220,
-                height: 300,
-                borderRadius: 100,
-                background: '#6655e8',
-                display: 'flex',
-                justifyContent: 'center',
-                alignItems: 'center',
-                fontSize: 90
-              }}>
-                🧍
-              </div>
-            )}
-
-            <h2>{character.name}</h2>
-          </div>
+            character={character}
+            frame={frame}
+            index={index}
+          />
         ))}
       </div>
 
