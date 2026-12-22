@@ -722,4 +722,35 @@ export default function App() {
               controls
               style={{
                 width: '100%',
-     
+                     maxWidth: '100%'
+              }}
+            />
+          )}
+
+          {videoUrl && (
+            <div style={{ marginTop: 20 }}>
+              <h3>Vídeo pronto!</h3>
+              <video
+                src={videoUrl}
+                controls
+                style={{ width: '100%', borderRadius: 12 }}
+              />
+              <a
+                href={videoUrl}
+                download
+                style={{
+                  display: 'block',
+                  marginTop: 15,
+                  color: '#a78bfa',
+                  fontWeight: 'bold'
+                }}
+              >
+                ⬇️ Baixar vídeo MP4
+              </a>
+            </div>
+          )}
+        </section>
+      )}
+    </main>
+  );
+}
