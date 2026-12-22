@@ -3,6 +3,7 @@ import React from 'react';
 import {
   AbsoluteFill,
   Audio,
+  Sequence,
   useCurrentFrame,
   useVideoConfig,
   interpolate,
@@ -202,7 +203,7 @@ export default function VideoComposition({
   background = '#101a35',
   characters = [],
   scenes = [],
-  audio = null
+  audioClips = []
 }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -267,9 +268,15 @@ export default function VideoComposition({
       background: activeScene?.background || background,
       overflow: 'hidden'
     }}>
-      {audio?.src && (
-        <Audio src={audio.src} volume={audio.volume ?? 1} />
-      )}
+      {audioClips.map((clip, index) => (
+        <Sequence
+          key={index}
+          from={clip.fromFrame}
+          durationInFrames={clip.durationInFrames}
+        >
+          <Audio src={clip.src} volume={clip.volume ?? 1} />
+        </Sequence>
+      ))}
 
       <AbsoluteFill style={{
         background: `
