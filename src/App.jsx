@@ -14,12 +14,15 @@ export default function App() {
   const [characterPhoto, setCharacterPhoto] = useState('');
 
   const [scenes, setScenes] = useState([
-    { id: 1, name: 'Cena 1', description: '' }
+    { id: 1, name: 'Cena 1', description: '', background: '#101a35' }
   ]);
 
   const [sceneName, setSceneName] = useState('');
   const [sceneDescription, setSceneDescription] = useState('');
   const [background, setBackground] = useState('#101a35');
+
+  const [audio, setAudio] = useState(null);
+  const [volume, setVolume] = useState(1);
 
   const panel = {
     background: '#11182b',
@@ -72,9 +75,54 @@ export default function App() {
     }
 
     const reader = new FileReader();
-
     reader.onload = () => setCharacterPhoto(reader.result);
     reader.readAsDataURL(file);
+  }
+
+  function readAudio(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    const validType = [
+      'audio/mpeg',
+      'audio/mp3',
+      'audio/wav',
+      'audio/x-wav',
+      'audio/wave',
+      'audio/mp4',
+      'audio/aac',
+      'audio/ogg'
+    ].includes(file.type);
+
+    const validExtension = /\.(mp3|wav|m4a|aac|ogg)$/i.test(file.name);
+
+    if (!validType && !validExtension) {
+      setMessage('Envie um arquivo MP3, WAV, M4A, AAC ou OGG.');
+      return;
+    }
+
+    if (file.size > 30 * 1024 * 1024) {
+      setMessage('O áudio deve ter no máximo 30 MB.');
+      return;
+    }
+
+    if (audio?.src) URL.revokeObjectURL(audio.src);
+
+    const src = URL.createObjectURL(file);
+
+    setAudio({
+      src,
+      name: file.name
+    });
+
+    setMessage('Áudio carregado! Ele poderá ser ouvido na prévia.');
+    event.target.value = '';
+  }
+
+  function removeAudio() {
+    if (audio?.src) URL.revokeObjectURL(audio.src);
+    setAudio(null);
+    setMessage('Áudio removido.');
   }
 
   function addCharacter() {
@@ -127,7 +175,9 @@ export default function App() {
       duration,
       background,
       characters,
-      scenes
+      scenes,
+      audioName: audio?.name || null,
+      volume
     };
 
     const file = new Blob(
@@ -137,13 +187,12 @@ export default function App() {
 
     const url = URL.createObjectURL(file);
     const link = document.createElement('a');
-
     link.href = url;
     link.download = 'projeto-estudio-ia.json';
     link.click();
 
-    URL.revokeObjectURL(url);
-    setMessage('Projeto exportado!');
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setMessage('Dados do projeto exportados. O arquivo de áudio precisa ser enviado novamente ao reabrir.');
   }
 
   function generate() {
@@ -153,7 +202,7 @@ export default function App() {
     }
 
     setMessage(
-      'Projeto preparado na prévia! A exportação final ainda precisa ser conectada.'
+      'Projeto preparado na prévia! A exportação MP4 ainda será conectada.'
     );
   }
 
@@ -215,14 +264,67 @@ export default function App() {
 
         <button
           onClick={generate}
-          style={{
-            ...button,
-            width: '100%',
-            background: '#6655e8'
-          }}
+          style={{ ...button, width: '100%', background: '#6655e8' }}
         >
           ✨ Preparar vídeo
         </button>
+      </section>
+
+      <section style={panel}>
+        <h2>🎵 Música e narração</h2>
+
+        <p style={{ color: '#9ba9c5' }}>
+          Envie uma música, narração ou efeito sonoro.
+        </p>
+
+        <label>Selecionar arquivo de áudio</label>
+        <input
+          type="file"
+          accept=".mp3,.wav,.m4a,.aac,.ogg,audio/*"
+          onChange={readAudio}
+          style={field}
+        />
+
+        {audio && (
+          <div style={{
+            background: '#1a2740',
+            padding: 12,
+            borderRadius: 10
+          }}>
+            <p>🎧 {audio.name}</p>
+
+            <audio
+              controls
+              src={audio.src}
+              style={{ width: '100%' }}
+            />
+
+            <label>Volume: {Math.round(volume * 100)}%</label>
+
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              value={volume}
+              onChange={e => setVolume(Number(e.target.value))}
+              style={{ width: '100%', margin: '12px 0' }}
+            />
+
+            <button
+              style={{ ...button, background: '#a83248' }}
+              onClick={removeAudio}
+            >
+              🗑️ Remover áudio
+            </button>
+          </div>
+        )}
+
+        {!audio && (
+          <p style={{ color: '#7886a3' }}>
+            Nenhum áudio selecionado.
+          </p>
+        )}
       </section>
 
       <section style={panel}>
@@ -294,10 +396,8 @@ export default function App() {
 
             <button
               style={button}
-              onClick={() => setCharacters(
-                previous => previous.filter(
-                  item => item.id !== character.id
-                )
+              onClick={() => setCharacters(previous =>
+                previous.filter(item => item.id !== character.id)
               )}
             >
               Excluir
@@ -352,10 +452,8 @@ export default function App() {
 
             <button
               style={button}
-              onClick={() => setScenes(
-                previous => previous.filter(
-                  item => item.id !== scene.id
-                )
+              onClick={() => setScenes(previous =>
+                previous.filter(item => item.id !== scene.id)
               )}
             >
               Excluir cena
@@ -373,6 +471,10 @@ export default function App() {
           characters={characters}
           scenes={scenes}
           durationInSeconds={durationSeconds}
+          audio={audio ? {
+            src: audio.src,
+            volume
+          } : null}
         />
 
         <p style={{ color: '#9ba9c5' }}>
