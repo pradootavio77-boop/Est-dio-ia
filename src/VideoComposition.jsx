@@ -129,10 +129,8 @@ function Character({ character, frame, index, sceneFrame, action, talking }) {
           <path d="M 122 267 L 138 271" stroke="#f2f2f2" strokeWidth="13" strokeLinecap="round" />
         </g>
 
-        <path
-          d="M 25 255 Q 30 174 100 168 Q 170 174 175 255 Z"
-          fill={is3D ? `url(#clothes-${index})` : outfit}
-        />
+        <path d="M 25 255 Q 30 174 100 168 Q 170 174 175 255 Z"
+          fill={is3D ? `url(#clothes-${index})` : outfit} />
 
         <g transform={`rotate(${armLeft} 42 184)`}>
           <path d="M 42 184 Q 20 207 25 238" stroke={skin} strokeWidth="18" strokeLinecap="round" fill="none" />
@@ -147,14 +145,8 @@ function Character({ character, frame, index, sceneFrame, action, talking }) {
         <rect x="85" y="148" width="30" height="35" rx="12" fill={skin} />
         <ellipse cx="54" cy="100" rx="12" ry="19" fill={skin} />
         <ellipse cx="146" cy="100" rx="12" ry="19" fill={skin} />
-
-        <ellipse
-          cx="100"
-          cy="100"
-          rx="48"
-          ry="64"
-          fill={is3D ? `url(#skin-${index})` : skin}
-        />
+        <ellipse cx="100" cy="100" rx="48" ry="64"
+          fill={is3D ? `url(#skin-${index})` : skin} />
 
         <path
           d="M 52 91 Q 42 25 100 30 Q 158 25 148 91 Q 137 63 121 66 Q 94 45 74 70 Q 60 73 52 91 Z"
@@ -165,18 +157,12 @@ function Character({ character, frame, index, sceneFrame, action, talking }) {
         <ellipse cx="118" cy="99" rx="5" ry="7" fill="#171717" />
         <circle cx="84" cy="97" r="1.7" fill="white" />
         <circle cx="120" cy="97" r="1.7" fill="white" />
-
         <path d="M 72 87 Q 82 80 91 87" stroke="#39251e" strokeWidth="3" fill="none" />
         <path d="M 109 87 Q 119 80 128 87" stroke="#39251e" strokeWidth="3" fill="none" />
         <path d="M 100 101 L 95 113 Q 100 117 105 113" stroke="#875c48" strokeWidth="2" fill="none" />
 
-        <path
-          d={mouth}
-          stroke="#762f38"
-          strokeWidth="3"
-          strokeLinecap="round"
-          fill={speaking ? '#762f38' : 'none'}
-        />
+        <path d={mouth} stroke="#762f38" strokeWidth="3"
+          strokeLinecap="round" fill={speaking ? '#762f38' : 'none'} />
 
         {is3D && (
           <ellipse cx="78" cy="75" rx="12" ry="5" fill="white" opacity=".18" />
@@ -203,19 +189,44 @@ export default function VideoComposition({
   background = '#101a35',
   characters = [],
   scenes = [],
-  audioClips = []
+  audioClips = [],
+  sceneDurations = []
 }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
-  const framesPerScene = fps * 5;
+  // Cada cena pode ter uma duração diferente.
+  // Se ainda não recebermos durações, usamos 5 segundos como padrão.
+  const durations = scenes.map((_, index) =>
+    Math.max(1, Math.round(
+      (Number(sceneDurations[index]) || 5) * fps
+    ))
+  );
 
-  const sceneIndex = scenes.length > 0
-    ? Math.min(scenes.length - 1, Math.floor(frame / framesPerScene))
-    : 0;
+  let accumulatedFrames = 0;
+  let sceneIndex = 0;
+  let sceneStartFrame = 0;
 
-  const sceneFrame = frame % framesPerScene;
+  for (let i = 0; i < durations.length; i++) {
+    if (frame < accumulatedFrames + durations[i]) {
+      sceneIndex = i;
+      sceneStartFrame = accumulatedFrames;
+      break;
+    }
+
+    accumulatedFrames += durations[i];
+    sceneIndex = Math.min(i + 1, scenes.length - 1);
+    sceneStartFrame = accumulatedFrames;
+  }
+
+  if (scenes.length === 0) {
+    sceneIndex = 0;
+    sceneStartFrame = 0;
+  }
+
   const activeScene = scenes[sceneIndex] || null;
+  const framesPerScene = durations[sceneIndex] || fps * 5;
+  const sceneFrame = Math.max(0, frame - sceneStartFrame);
 
   const sceneText = [
     activeScene?.name,
@@ -243,7 +254,7 @@ export default function VideoComposition({
 
   const fadeOut = interpolate(
     sceneFrame,
-    [framesPerScene - 12, framesPerScene],
+    [Math.max(0, framesPerScene - 12), framesPerScene],
     [1, 0],
     { extrapolateLeft: 'clamp' }
   );
