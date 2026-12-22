@@ -11,6 +11,7 @@ export default function App() {
   const [titulo, setTitulo] = useState('Minha primeira aventura');
   const [ideia, setIdeia] = useState('');
   const [genero, setGenero] = useState('Aventura');
+  const [quantidadeCenas, setQuantidadeCenas] = useState(5);
   const [fundo, setFundo] = useState('#101a35');
   const [duracao, setDuracao] = useState(10);
   const [cenas, setCenas] = useState([]);
@@ -32,10 +33,12 @@ export default function App() {
   function salvarPersonagem(personagem) {
     const atualizados = [...personagens, personagem];
     setPersonagens(atualizados);
+
     localStorage.setItem(
       'estudio-personagens',
       JSON.stringify(atualizados)
     );
+
     setAba('personagens');
   }
 
@@ -48,14 +51,18 @@ export default function App() {
     const historia = generateStory({
       idea: ideia,
       characters: personagens,
-      genre: genero
+      genre: genero,
+      sceneCount: quantidadeCenas
     });
 
     setTitulo(historia.title);
     setCenas(historia.scenes);
     setDuracao(historia.scenes.length * 5);
     setVideoUrl('');
-    setMensagem('Sua história foi criada com 5 cenas!');
+
+    setMensagem(
+      `Sua história foi criada com ${historia.scenes.length} cenas!`
+    );
   }
 
   async function gerarVideo() {
@@ -168,7 +175,9 @@ export default function App() {
       {aba === 'inicio' && (
         <section style={{ textAlign: 'center' }}>
           <h2>Bem-vindo ao Estúdio IA!</h2>
-          <p>Crie personagens, invente histórias e transforme tudo em vídeo.</p>
+          <p>
+            Crie personagens, invente histórias e transforme tudo em vídeo.
+          </p>
           <button
             style={buttonStyle}
             onClick={() => setAba('projeto')}
@@ -215,7 +224,7 @@ export default function App() {
       {aba === 'projeto' && (
         <section style={{ maxWidth: 650, margin: 'auto' }}>
           <h2>📖 Criador de histórias</h2>
-          <p>Conte sua ideia e prepare as cenas do seu vídeo.</p>
+          <p>Prepare sua história e escolha como será o vídeo.</p>
 
           <label>Qual é a história?</label>
           <textarea
@@ -236,9 +245,19 @@ export default function App() {
             <option>Comédia</option>
             <option>Fantasia</option>
             <option>Drama</option>
-            <option>Suspense</option>
-            <option>Infantil</option>
-            <option>Ficção científica</option>
+            <option>Terror</option>
+            <option>Romance</option>
+          </select>
+
+          <label>Quantidade de cenas</label>
+          <select
+            value={quantidadeCenas}
+            onChange={e => setQuantidadeCenas(Number(e.target.value))}
+            style={inputStyle}
+          >
+            <option value={5}>5 cenas — vídeo de 25 segundos</option>
+            <option value={8}>8 cenas — vídeo de 40 segundos</option>
+            <option value={10}>10 cenas — vídeo de 50 segundos</option>
           </select>
 
           <label>Título do vídeo</label>
@@ -294,6 +313,9 @@ export default function App() {
                   <p>{cena.description}</p>
                   <p style={{ color: '#c4b5fd' }}>
                     💬 {cena.dialogue}
+                  </p>
+                  <p style={{ color: '#a98cff' }}>
+                    Ação: {cena.action}
                   </p>
                   <small>5 segundos de duração</small>
                 </article>
