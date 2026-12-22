@@ -2,7 +2,9 @@
 import express from 'express';
 import cors from 'cors';
 import path from 'node:path';
+import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { EdgeTTS } from 'node-edge-tts';
 import { renderVideo } from './render-service.js';
 
 const app = express();
@@ -10,6 +12,7 @@ const PORT = process.env.PORT || 3000;
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const OUTPUT_DIR = path.join(__dirname, 'out');
 
 app.use(cors());
 app.use(express.json({ limit: '20mb' }));
@@ -25,6 +28,66 @@ app.get('/api/personagens', (req, res) => {
   res.json({ personagens: [] });
 });
 
+// Geração de voz
+app.post('/api/voz', async (req, res) => {
+  try {
+    const { texto, voz } = req.body || {};
+
+    if (!texto || typeof texto !== 'string' || !texto.trim()) {
+      return res.status(400).json({
+        sucesso: false,
+        mensagem: 'Digite um texto para gerar a voz.'
+      });
+    }
+
+    if (texto.length > 1000) {
+      return res.status(400).json({
+        sucesso: false,
+        mensagem: 'O texto deve ter até 1000 caracteres.'
+      });
+    }
+
+    const vozesPermitidas = [
+      'pt-BR-FranciscaNeural',
+      'pt-BR-AntonioNeural'
+    ];
+
+    const vozEscolhida = vozesPermitidas.includes(voz)
+      ? voz
+      : 'pt-BR-FranciscaNeural';
+
+    await fs.mkdir(OUTPUT_DIR, { recursive: true });
+
+    const nomeArquivo = `voz-${Date.now()}.mp3`;
+    const caminhoArquivo = path.join(OUTPUT_DIR, nomeArquivo);
+
+    const tts = new EdgeTTS({
+      voice: vozEscolhida,
+      lang: 'pt-BR',
+      outputFormat: 'audio-24khz-48kbitrate-mono-mp3',
+      timeout: 30000
+    });
+
+    await tts.ttsPromise(texto.trim(), caminhoArquivo);
+
+    res.json({
+      sucesso: true,
+      mensagem: 'Áudio gerado!',
+      voz: vozEscolhida,
+      audioUrl: `/videos/${nomeArquivo}`
+    });
+
+  } catch (erro) {
+    console.error('Erro ao gerar voz:', erro);
+
+    res.status(500).json({
+      sucesso: false,
+      mensagem: 'Não foi possível gerar a voz. Tente novamente.'
+    });
+  }
+});
+
+// Geração de vídeo
 app.post('/api/render', async (req, res) => {
   try {
     const {
@@ -55,8 +118,10 @@ app.post('/api/render', async (req, res) => {
       mensagem: 'Vídeo criado!',
       videoUrl: `/videos/${resultado.fileName}`
     });
+
   } catch (erro) {
     console.error('Erro ao gerar vídeo:', erro);
+
     res.status(500).json({
       sucesso: false,
       mensagem: 'Não foi possível gerar o vídeo.'
@@ -64,8 +129,7 @@ app.post('/api/render', async (req, res) => {
   }
 });
 
-app.use('/videos', express.static(path.join(__dirname, 'out')));
-
+app.use('/videos', express.static(OUTPUT_DIR));
 app.use(express.static(path.join(__dirname, 'dist')));
 
 app.get('*', (req, res) => {
