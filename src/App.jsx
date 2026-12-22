@@ -2,6 +2,7 @@
 import React, { useState } from 'react';
 import VideoPlayer from './VideoPlayer.jsx';
 import CharacterCreator from './CharacterCreator.jsx';
+
 export default function App() {
   const [prompt, setPrompt] = useState('');
   const [style, setStyle] = useState('3D');
@@ -9,10 +10,6 @@ export default function App() {
   const [message, setMessage] = useState('');
 
   const [characters, setCharacters] = useState([]);
-  const [characterName, setCharacterName] = useState('');
-  const [characterDescription, setCharacterDescription] = useState('');
-  const [characterPhoto, setCharacterPhoto] = useState('');
-
   const [scenes, setScenes] = useState([
     { id: 1, name: 'Cena 1', description: '', background: '#101a35' }
   ]);
@@ -60,43 +57,13 @@ export default function App() {
     '5 minutos': 300
   }[duration];
 
-  function readPhoto(event) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    if (!file.type.startsWith('image/')) {
-      setMessage('Escolha uma imagem válida.');
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      setMessage('A imagem deve ter no máximo 5 MB.');
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = () => setCharacterPhoto(reader.result);
-    reader.readAsDataURL(file);
-  }
-
   function readAudio(event) {
     const file = event.target.files?.[0];
     if (!file) return;
 
-    const validType = [
-      'audio/mpeg',
-      'audio/mp3',
-      'audio/wav',
-      'audio/x-wav',
-      'audio/wave',
-      'audio/mp4',
-      'audio/aac',
-      'audio/ogg'
-    ].includes(file.type);
-
     const validExtension = /\.(mp3|wav|m4a|aac|ogg)$/i.test(file.name);
 
-    if (!validType && !validExtension) {
+    if (!validExtension) {
       setMessage('Envie um arquivo MP3, WAV, M4A, AAC ou OGG.');
       return;
     }
@@ -108,14 +75,12 @@ export default function App() {
 
     if (audio?.src) URL.revokeObjectURL(audio.src);
 
-    const src = URL.createObjectURL(file);
-
     setAudio({
-      src,
+      src: URL.createObjectURL(file),
       name: file.name
     });
 
-    setMessage('Áudio carregado! Ele poderá ser ouvido na prévia.');
+    setMessage('Áudio carregado!');
     event.target.value = '';
   }
 
@@ -123,28 +88,6 @@ export default function App() {
     if (audio?.src) URL.revokeObjectURL(audio.src);
     setAudio(null);
     setMessage('Áudio removido.');
-  }
-
-  function addCharacter() {
-    if (!characterName.trim()) {
-      setMessage('Digite o nome do personagem.');
-      return;
-    }
-
-    setCharacters(previous => [
-      ...previous,
-      {
-        id: Date.now(),
-        name: characterName,
-        description: characterDescription,
-        photo: characterPhoto
-      }
-    ]);
-
-    setCharacterName('');
-    setCharacterDescription('');
-    setCharacterPhoto('');
-    setMessage('Personagem adicionado!');
   }
 
   function addScene() {
@@ -192,7 +135,7 @@ export default function App() {
     link.click();
 
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setMessage('Dados do projeto exportados. O arquivo de áudio precisa ser enviado novamente ao reabrir.');
+    setMessage('Projeto exportado. Envie novamente o áudio ao reabrir.');
   }
 
   function generate() {
@@ -201,9 +144,7 @@ export default function App() {
       return;
     }
 
-    setMessage(
-      'Projeto preparado na prévia! A exportação MP4 ainda será conectada.'
-    );
+    setMessage('Projeto preparado na prévia. Exportação MP4 ainda não conectada.');
   }
 
   return (
@@ -214,12 +155,9 @@ export default function App() {
       fontFamily: 'Arial, sans-serif',
       padding: 16
     }}>
-
       <header style={{ marginBottom: 24 }}>
         <h1 style={{ color: '#8b9cff' }}>✨ ESTÚDIO IA</h1>
-        <p style={{ color: '#9ba9c5' }}>
-          Seu estúdio de vídeos 2D e 3D
-        </p>
+        <p style={{ color: '#9ba9c5' }}>Seu estúdio de vídeos 2D e 3D</p>
 
         <button style={button} onClick={saveProject}>
           💾 Salvar projeto
@@ -271,11 +209,48 @@ export default function App() {
       </section>
 
       <section style={panel}>
-        <h2>🎵 Música e narração</h2>
+        <h2>🎭 Criar personagens</h2>
 
-        <p style={{ color: '#9ba9c5' }}>
-          Envie uma música, narração ou efeito sonoro.
-        </p>
+        <CharacterCreator
+          onSave={(character) => {
+            setCharacters(previous => [...previous, character]);
+            setMessage('Personagem salvo no projeto!');
+          }}
+        />
+
+        <h3>Personagens do projeto</h3>
+
+        {characters.length === 0 && (
+          <p style={{ color: '#9ba9c5' }}>
+            Nenhum personagem criado ainda.
+          </p>
+        )}
+
+        {characters.map(character => (
+          <div key={character.id} style={{
+            background: '#1a2740',
+            padding: 12,
+            borderRadius: 10,
+            marginTop: 12
+          }}>
+            <h3>{character.name}</h3>
+            <p>
+              {character.style} • {character.hair} • {character.outfit}
+            </p>
+            <button
+              style={button}
+              onClick={() => setCharacters(previous =>
+                previous.filter(item => item.id !== character.id)
+              )}
+            >
+              Excluir personagem
+            </button>
+          </div>
+        ))}
+      </section>
+
+      <section style={panel}>
+        <h2>🎵 Música e narração</h2>
 
         <label>Selecionar arquivo de áudio</label>
         <input
@@ -285,22 +260,16 @@ export default function App() {
           style={field}
         />
 
-        {audio && (
+        {audio ? (
           <div style={{
             background: '#1a2740',
             padding: 12,
             borderRadius: 10
           }}>
             <p>🎧 {audio.name}</p>
-
-            <audio
-              controls
-              src={audio.src}
-              style={{ width: '100%' }}
-            />
+            <audio controls src={audio.src} style={{ width: '100%' }} />
 
             <label>Volume: {Math.round(volume * 100)}%</label>
-
             <input
               type="range"
               min="0"
@@ -308,7 +277,7 @@ export default function App() {
               step="0.05"
               value={volume}
               onChange={e => setVolume(Number(e.target.value))}
-              style={{ width: '100%', margin: '12px 0' }}
+              style={{ width: '100%' }}
             />
 
             <button
@@ -318,92 +287,9 @@ export default function App() {
               🗑️ Remover áudio
             </button>
           </div>
+        ) : (
+          <p>Nenhum áudio selecionado.</p>
         )}
-
-        {!audio && (
-          <p style={{ color: '#7886a3' }}>
-            Nenhum áudio selecionado.
-          </p>
-        )}
-      </section>
-
-      <section style={panel}>
-        <h2>🧍 Personagens</h2>
-
-        <input
-          value={characterName}
-          onChange={e => setCharacterName(e.target.value)}
-          placeholder="Nome do personagem"
-          style={field}
-        />
-
-        <textarea
-          value={characterDescription}
-          onChange={e => setCharacterDescription(e.target.value)}
-          placeholder="Descreva a aparência do personagem..."
-          style={field}
-        />
-
-        <label>Foto de referência (opcional)</label>
-        <input
-          type="file"
-          accept="image/*"
-          onChange={readPhoto}
-          style={field}
-        />
-
-        {characterPhoto && (
-          <img
-            src={characterPhoto}
-            alt="Personagem"
-            style={{
-              width: 120,
-              height: 120,
-              objectFit: 'cover',
-              borderRadius: 12
-            }}
-          />
-        )}
-
-        <button
-          onClick={addCharacter}
-          style={{ ...button, width: '100%' }}
-        >
-          + Adicionar personagem
-        </button>
-
-        {characters.map(character => (
-          <div key={character.id} style={{
-            background: '#1a2740',
-            padding: 12,
-            borderRadius: 10,
-            marginTop: 12
-          }}>
-            {character.photo && (
-              <img
-                src={character.photo}
-                alt={character.name}
-                style={{
-                  width: 90,
-                  height: 90,
-                  objectFit: 'cover'
-                }}
-              />
-            )}
-
-            <h3>{character.name}</h3>
-            <p>{character.description}</p>
-
-            <button
-              style={button}
-              onClick={() => setCharacters(previous =>
-                previous.filter(item => item.id !== character.id)
-              )}
-            >
-              Excluir
-            </button>
-          </div>
-        ))}
       </section>
 
       <section style={panel}>
@@ -433,10 +319,7 @@ export default function App() {
           style={field}
         />
 
-        <button
-          onClick={addScene}
-          style={{ ...button, width: '100%' }}
-        >
+        <button onClick={addScene} style={{ ...button, width: '100%' }}>
           + Adicionar cena
         </button>
 
@@ -449,7 +332,6 @@ export default function App() {
           }}>
             <h3>{index + 1}. {scene.name}</h3>
             <p>{scene.description}</p>
-
             <button
               style={button}
               onClick={() => setScenes(previous =>
@@ -471,10 +353,7 @@ export default function App() {
           characters={characters}
           scenes={scenes}
           durationInSeconds={durationSeconds}
-          audio={audio ? {
-            src: audio.src,
-            volume
-          } : null}
+          audio={audio ? { src: audio.src, volume } : null}
         />
 
         <p style={{ color: '#9ba9c5' }}>
