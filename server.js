@@ -1,48 +1,39 @@
 
 import express from 'express';
 import cors from 'cors';
-import { renderVideo } from './render-service.js';
+import path from 'path';
+import { fileURLToPath } from 'url';
 
 const app = express();
+const PORT = process.env.PORT || 3000;
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 app.use(cors());
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '20mb' }));
 
 app.get('/api/status', (req, res) => {
   res.json({
-    status: 'online',
-    engine: 'Estudio IA',
-    renderer: 'Remotion'
+    sucesso: true,
+    mensagem: 'Servidor do Estúdio IA funcionando!'
   });
 });
 
-app.post('/api/render', async (req, res) => {
-  try {
-    const {
-      title,
-      background,
-      durationInSeconds
-    } = req.body;
-
-    const output = await renderVideo({
-      title,
-      background,
-      durationInSeconds
-    });
-
-    res.download(output);
-  } catch (error) {
-    console.error('Erro ao renderizar:', error);
-
-    res.status(500).json({
-      error: 'Falha ao gerar o vídeo.',
-      details: error.message
-    });
-  }
+app.get('/api/personagens', (req, res) => {
+  res.json({ personagens: [] });
 });
 
-const PORT = process.env.PORT || 3001;
+app.get('/api', (req, res) => {
+  res.json({ nome: 'Estúdio IA', status: 'online' });
+});
 
-app.listen(PORT, () => {
-  console.log(`Estúdio IA online na porta ${PORT}`);
+app.use(express.static(path.join(__dirname, 'dist')));
+
+app.get('*', (req, res) => {
+  res.sendFile(path.join(__dirname, 'dist', 'index.html'));
+});
+
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`Estúdio IA funcionando na porta ${PORT}`);
 });
