@@ -25,10 +25,12 @@ RUN npm install
 
 COPY . .
 
+RUN npm run build
+
 RUN npx remotion browser ensure
 
 RUN mkdir -p out
 
-EXPOSE 3001
+EXPOSE 3000
 
 CMD ["npm", "start"]
