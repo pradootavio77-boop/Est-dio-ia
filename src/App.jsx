@@ -1,377 +1,357 @@
 
-import React, { useState } from 'react';
-import VideoPlayer from './VideoPlayer.jsx';
+import React, { useState, useEffect } from 'react';
 import CharacterCreator from './CharacterCreator.jsx';
+import VideoComposition from './VideoComposition.jsx';
 
 export default function App() {
-  const [prompt, setPrompt] = useState('');
-  const [style, setStyle] = useState('3D');
-  const [duration, setDuration] = useState('30 segundos');
-  const [message, setMessage] = useState('');
+  const [aba, setAba] = useState('inicio');
+  const [personagens, setPersonagens] = useState([]);
+  const [personagemSelecionado, setPersonagemSelecionado] = useState(null);
+  const [titulo, setTitulo] = useState('Meu primeiro vídeo');
+  const [descricao, setDescricao] = useState('');
+  const [estilo, setEstilo] = useState('3D');
+  const [duracao, setDuracao] = useState('30 segundos');
+  const [mensagem, setMensagem] = useState('');
 
-  const [characters, setCharacters] = useState([]);
-  const [scenes, setScenes] = useState([
-    { id: 1, name: 'Cena 1', description: '', background: '#101a35' }
-  ]);
+  useEffect(() => {
+    const salvos = JSON.parse(
+      localStorage.getItem('estudio-personagens') || '[]'
+    );
+    setPersonagens(salvos);
+  }, []);
 
-  const [sceneName, setSceneName] = useState('');
-  const [sceneDescription, setSceneDescription] = useState('');
-  const [background, setBackground] = useState('#101a35');
-
-  const [audio, setAudio] = useState(null);
-  const [volume, setVolume] = useState(1);
-
-  const panel = {
-    background: '#11182b',
-    border: '1px solid #26334d',
-    borderRadius: 14,
-    padding: 16,
-    marginBottom: 16
-  };
-
-  const field = {
-    width: '100%',
-    padding: 12,
-    marginTop: 8,
-    marginBottom: 12,
-    borderRadius: 8,
-    background: '#080f20',
-    color: 'white',
-    border: '1px solid #34435f'
-  };
-
-  const button = {
-    background: '#263858',
-    color: 'white',
-    border: 0,
-    padding: 12,
-    borderRadius: 8,
-    cursor: 'pointer'
-  };
-
-  const durationSeconds = {
-    '15 segundos': 15,
-    '30 segundos': 30,
-    '60 segundos': 60,
-    '2 minutos': 120,
-    '5 minutos': 300
-  }[duration];
-
-  function readAudio(event) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    const validExtension = /\.(mp3|wav|m4a|aac|ogg)$/i.test(file.name);
-
-    if (!validExtension) {
-      setMessage('Envie um arquivo MP3, WAV, M4A, AAC ou OGG.');
-      return;
-    }
-
-    if (file.size > 30 * 1024 * 1024) {
-      setMessage('O áudio deve ter no máximo 30 MB.');
-      return;
-    }
-
-    if (audio?.src) URL.revokeObjectURL(audio.src);
-
-    setAudio({
-      src: URL.createObjectURL(file),
-      name: file.name
+  function salvarPersonagem(novo) {
+    setPersonagens(prev => {
+      const atualizados = [...prev.filter(p => p.id !== novo.id), novo];
+      localStorage.setItem(
+        'estudio-personagens',
+        JSON.stringify(atualizados)
+      );
+      return atualizados;
     });
-
-    setMessage('Áudio carregado!');
-    event.target.value = '';
+    setPersonagemSelecionado(novo);
+    setMensagem('Personagem salvo com sucesso!');
   }
 
-  function removeAudio() {
-    if (audio?.src) URL.revokeObjectURL(audio.src);
-    setAudio(null);
-    setMessage('Áudio removido.');
-  }
-
-  function addScene() {
-    if (!sceneName.trim()) {
-      setMessage('Digite o nome da cena.');
-      return;
+  function excluirPersonagem(id) {
+    const atualizados = personagens.filter(p => p.id !== id);
+    setPersonagens(atualizados);
+    localStorage.setItem(
+      'estudio-personagens',
+      JSON.stringify(atualizados)
+    );
+    if (personagemSelecionado?.id === id) {
+      setPersonagemSelecionado(null);
     }
-
-    setScenes(previous => [
-      ...previous,
-      {
-        id: Date.now(),
-        name: sceneName,
-        description: sceneDescription,
-        background
-      }
-    ]);
-
-    setSceneName('');
-    setSceneDescription('');
-    setMessage('Cena adicionada!');
   }
 
-  function saveProject() {
-    const project = {
-      prompt,
-      style,
-      duration,
-      background,
-      characters,
-      scenes,
-      audioName: audio?.name || null,
-      volume
+  function criarProjeto() {
+    const projeto = {
+      titulo,
+      descricao,
+      estilo,
+      duracao,
+      personagem: personagemSelecionado,
+      data: new Date().toISOString()
     };
 
-    const file = new Blob(
-      [JSON.stringify(project, null, 2)],
-      { type: 'application/json' }
+    localStorage.setItem(
+      'estudio-projeto-atual',
+      JSON.stringify(projeto)
     );
 
-    const url = URL.createObjectURL(file);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'projeto-estudio-ia.json';
-    link.click();
-
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setMessage('Projeto exportado. Envie novamente o áudio ao reabrir.');
+    setMensagem('Projeto salvo no navegador!');
   }
 
-  function generate() {
-    if (!prompt.trim()) {
-      setMessage('Descreva o vídeo primeiro.');
-      return;
-    }
+  const botao = (ativo = false) => ({
+    padding: '13px 17px',
+    border: '1px solid #344365',
+    borderRadius: 10,
+    background: ativo ? '#7055e9' : '#1a2540',
+    color: 'white',
+    cursor: 'pointer',
+    fontWeight: 'bold'
+  });
 
-    setMessage('Projeto preparado na prévia. Exportação MP4 ainda não conectada.');
-  }
+  const campo = {
+    width: '100%',
+    boxSizing: 'border-box',
+    padding: 13,
+    borderRadius: 9,
+    border: '1px solid #405078',
+    background: '#111a30',
+    color: 'white',
+    margin: '8px 0 17px',
+    fontSize: 16
+  };
 
   return (
-    <main style={{
+    <div style={{
       minHeight: '100vh',
-      background: '#080b18',
+      background: '#0b1020',
       color: 'white',
-      fontFamily: 'Arial, sans-serif',
-      padding: 16
+      fontFamily: 'Arial, sans-serif'
     }}>
-      <header style={{ marginBottom: 24 }}>
-        <h1 style={{ color: '#8b9cff' }}>✨ ESTÚDIO IA</h1>
-        <p style={{ color: '#9ba9c5' }}>Seu estúdio de vídeos 2D e 3D</p>
+      <header style={{
+        padding: 20,
+        background: '#151e35',
+        borderBottom: '1px solid #303c5c'
+      }}>
+        <h1 style={{ margin: 0 }}>🎬 ESTÚDIO IA</h1>
+        <p style={{ color: '#aab8d5' }}>
+          Seu estúdio de criação de vídeos
+        </p>
 
-        <button style={button} onClick={saveProject}>
-          💾 Salvar projeto
-        </button>
+        <nav style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: 8
+        }}>
+          {[
+            ['inicio', '🏠 Início'],
+            ['personagens', '🎭 Personagens'],
+            ['projeto', '🎬 Criar vídeo'],
+            ['previa', '▶️ Prévia']
+          ].map(([id, nome]) => (
+            <button
+              key={id}
+              style={botao(aba === id)}
+              onClick={() => setAba(id)}
+            >
+              {nome}
+            </button>
+          ))}
+        </nav>
       </header>
 
-      <section style={panel}>
-        <h2>🎬 Criar vídeo</h2>
-
-        <label>Descrição do vídeo</label>
-        <textarea
-          value={prompt}
-          onChange={e => setPrompt(e.target.value)}
-          placeholder="Descreva o vídeo que deseja criar..."
-          style={{ ...field, minHeight: 100 }}
-        />
-
-        <label>Estilo</label>
-        <select
-          value={style}
-          onChange={e => setStyle(e.target.value)}
-          style={field}
-        >
-          <option>3D</option>
-          <option>2D</option>
-          <option>Realista</option>
-          <option>Animação</option>
-        </select>
-
-        <label>Duração</label>
-        <select
-          value={duration}
-          onChange={e => setDuration(e.target.value)}
-          style={field}
-        >
-          <option>15 segundos</option>
-          <option>30 segundos</option>
-          <option>60 segundos</option>
-          <option>2 minutos</option>
-          <option>5 minutos</option>
-        </select>
-
-        <button
-          onClick={generate}
-          style={{ ...button, width: '100%', background: '#6655e8' }}
-        >
-          ✨ Preparar vídeo
-        </button>
-      </section>
-
-      <section style={panel}>
-        <h2>🎭 Criar personagens</h2>
-
-        <CharacterCreator
-          onSave={(character) => {
-            setCharacters(previous => [...previous, character]);
-            setMessage('Personagem salvo no projeto!');
-          }}
-        />
-
-        <h3>Personagens do projeto</h3>
-
-        {characters.length === 0 && (
-          <p style={{ color: '#9ba9c5' }}>
-            Nenhum personagem criado ainda.
-          </p>
-        )}
-
-        {characters.map(character => (
-          <div key={character.id} style={{
-            background: '#1a2740',
-            padding: 12,
-            borderRadius: 10,
-            marginTop: 12
-          }}>
-            <h3>{character.name}</h3>
-            <p>
-              {character.style} • {character.hair} • {character.outfit}
-            </p>
-            <button
-              style={button}
-              onClick={() => setCharacters(previous =>
-                previous.filter(item => item.id !== character.id)
-              )}
-            >
-              Excluir personagem
-            </button>
-          </div>
-        ))}
-      </section>
-
-      <section style={panel}>
-        <h2>🎵 Música e narração</h2>
-
-        <label>Selecionar arquivo de áudio</label>
-        <input
-          type="file"
-          accept=".mp3,.wav,.m4a,.aac,.ogg,audio/*"
-          onChange={readAudio}
-          style={field}
-        />
-
-        {audio ? (
-          <div style={{
-            background: '#1a2740',
-            padding: 12,
-            borderRadius: 10
-          }}>
-            <p>🎧 {audio.name}</p>
-            <audio controls src={audio.src} style={{ width: '100%' }} />
-
-            <label>Volume: {Math.round(volume * 100)}%</label>
-            <input
-              type="range"
-              min="0"
-              max="1"
-              step="0.05"
-              value={volume}
-              onChange={e => setVolume(Number(e.target.value))}
-              style={{ width: '100%' }}
-            />
-
-            <button
-              style={{ ...button, background: '#a83248' }}
-              onClick={removeAudio}
-            >
-              🗑️ Remover áudio
-            </button>
-          </div>
-        ) : (
-          <p>Nenhum áudio selecionado.</p>
-        )}
-      </section>
-
-      <section style={panel}>
-        <h2>🌎 Cenários e cenas</h2>
-
-        <label>Nome da cena</label>
-        <input
-          value={sceneName}
-          onChange={e => setSceneName(e.target.value)}
-          placeholder="Ex.: Floresta mágica"
-          style={field}
-        />
-
-        <label>Descrição</label>
-        <textarea
-          value={sceneDescription}
-          onChange={e => setSceneDescription(e.target.value)}
-          placeholder="Descreva o cenário..."
-          style={field}
-        />
-
-        <label>Cor de fundo</label>
-        <input
-          type="color"
-          value={background}
-          onChange={e => setBackground(e.target.value)}
-          style={field}
-        />
-
-        <button onClick={addScene} style={{ ...button, width: '100%' }}>
-          + Adicionar cena
-        </button>
-
-        {scenes.map((scene, index) => (
-          <div key={scene.id} style={{
-            background: '#1a2740',
-            padding: 12,
-            borderRadius: 10,
-            marginTop: 12
-          }}>
-            <h3>{index + 1}. {scene.name}</h3>
-            <p>{scene.description}</p>
-            <button
-              style={button}
-              onClick={() => setScenes(previous =>
-                previous.filter(item => item.id !== scene.id)
-              )}
-            >
-              Excluir cena
-            </button>
-          </div>
-        ))}
-      </section>
-
-      <section style={panel}>
-        <h2>🖥️ Prévia do vídeo</h2>
-
-        <VideoPlayer
-          title={prompt || 'Meu vídeo'}
-          background={background}
-          characters={characters}
-          scenes={scenes}
-          durationInSeconds={durationSeconds}
-          audio={audio ? { src: audio.src, volume } : null}
-        />
-
-        <p style={{ color: '#9ba9c5' }}>
-          Duração selecionada: {duration}
-        </p>
-      </section>
-
-      {message && (
-        <p style={{ color: '#a9baff' }}>{message}</p>
-      )}
-
-      <footer style={{
-        textAlign: 'center',
-        color: '#7886a3',
+      <main style={{
+        maxWidth: 1100,
+        margin: 'auto',
         padding: 20
       }}>
-        ESTÚDIO IA
-      </footer>
-    </main>
+        {mensagem && (
+          <div style={{
+            padding: 12,
+            background: '#174b38',
+            borderRadius: 9,
+            marginBottom: 18
+          }}>
+            {mensagem}
+            <button
+              onClick={() => setMensagem('')}
+              style={{ ...botao(), float: 'right', padding: 5 }}
+            >
+              Fechar
+            </button>
+          </div>
+        )}
+
+        {aba === 'inicio' && (
+          <section>
+            <h2>Bem-vindo ao seu estúdio!</h2>
+            <p>
+              Crie personagens, organize seus projetos e prepare
+              seus vídeos em um só lugar.
+            </p>
+
+            <div style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit,minmax(210px,1fr))',
+              gap: 15
+            }}>
+              {[
+                ['🎭', 'Personagens', personagens.length],
+                ['🎬', 'Projetos', 'Criação de vídeos'],
+                ['💾', 'Armazenamento', 'Neste navegador']
+              ].map(([icone, nome, valor]) => (
+                <div key={nome} style={{
+                  padding: 22,
+                  background: '#18233d',
+                  borderRadius: 15
+                }}>
+                  <h2>{icone} {nome}</h2>
+                  <p>{valor}</p>
+                </div>
+              ))}
+            </div>
+
+            <button
+              style={botao(true)}
+              onClick={() => setAba('projeto')}
+            >
+              Começar a criar vídeo
+            </button>
+          </section>
+        )}
+
+        {aba === 'personagens' && (
+          <section>
+            <h2>🎭 Seus personagens</h2>
+
+            <button
+              style={botao(true)}
+              onClick={() => setAba('criar-personagem')}
+            >
+              + Criar personagem
+            </button>
+
+            <div style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))',
+              gap: 15,
+              marginTop: 20
+            }}>
+              {personagens.map(p => (
+                <div key={p.id} style={{
+                  background: '#192440',
+                  padding: 17,
+                  borderRadius: 13
+                }}>
+                  <h3>{p.name}</h3>
+                  <p>{p.style} • {p.outfit}</p>
+
+                  <button
+                    style={botao(true)}
+                    onClick={() => {
+                      setPersonagemSelecionado(p);
+                      setAba('projeto');
+                    }}
+                  >
+                    Usar no vídeo
+                  </button>
+
+                  <button
+                    style={botao()}
+                    onClick={() => excluirPersonagem(p.id)}
+                  >
+                    Excluir
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            {personagens.length === 0 && (
+              <p>Você ainda não salvou personagens.</p>
+            )}
+          </section>
+        )}
+
+        {aba === 'criar-personagem' && (
+          <CharacterCreator onSave={salvarPersonagem} />
+        )}
+
+        {aba === 'projeto' && (
+          <section>
+            <h2>🎬 Criar novo vídeo</h2>
+
+            <label>Título do vídeo</label>
+            <input
+              style={campo}
+              value={titulo}
+              onChange={e => setTitulo(e.target.value)}
+            />
+
+            <label>Descrição da história</label>
+            <textarea
+              style={{ ...campo, minHeight: 120 }}
+              value={descricao}
+              onChange={e => setDescricao(e.target.value)}
+              placeholder="Descreva o que acontece no vídeo..."
+            />
+
+            <label>Estilo visual</label>
+            <select
+              style={campo}
+              value={estilo}
+              onChange={e => setEstilo(e.target.value)}
+            >
+              <option>3D</option>
+              <option>2D</option>
+              <option>Anime</option>
+              <option>Cartoon</option>
+            </select>
+
+            <label>Duração desejada</label>
+            <select
+              style={campo}
+              value={duracao}
+              onChange={e => setDuracao(e.target.value)}
+            >
+              <option>15 segundos</option>
+              <option>30 segundos</option>
+              <option>1 minuto</option>
+              <option>3 minutos</option>
+              <option>5 minutos</option>
+            </select>
+
+            <label>Personagem</label>
+            <select
+              style={campo}
+              value={personagemSelecionado?.id || ''}
+              onChange={e => {
+                const p = personagens.find(
+                  item => item.id === e.target.value
+                );
+                setPersonagemSelecionado(p || null);
+              }}
+            >
+              <option value="">Nenhum personagem</option>
+              {personagens.map(p => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+
+            <button
+              style={botao(true)}
+              onClick={criarProjeto}
+            >
+              💾 Salvar projeto
+            </button>
+
+            <button
+              style={botao()}
+              onClick={() => setAba('previa')}
+            >
+              ▶️ Abrir prévia
+            </button>
+          </section>
+        )}
+
+        {aba === 'previa' && (
+          <section>
+            <h2>▶️ Prévia do vídeo</h2>
+
+            <div style={{
+              aspectRatio: '16 / 9',
+              overflow: 'hidden',
+              borderRadius: 14,
+              background: '#18233d'
+            }}>
+              <VideoComposition
+                title={titulo}
+                background="#18233d"
+                characters={personagemSelecionado
+                  ? [personagemSelecionado]
+                  : []
+                }
+                scenes={descricao
+                  ? [{ name: titulo, description: descricao }]
+                  : []
+                }
+              />
+            </div>
+
+            <button
+              style={botao()}
+              onClick={() => setAba('projeto')}
+            >
+              Voltar ao editor
+            </button>
+          </section>
+        )}
+      </main>
+    </div>
   );
 }
