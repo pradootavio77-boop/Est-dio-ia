@@ -35,7 +35,7 @@ app.get('/api/testar-voz', async (req, res) => {
     const tts = new EdgeTTS({
       voice: 'pt-BR-FranciscaNeural',
       lang: 'pt-BR',
-      timeout: 30000
+      timeout: 60000
     });
 
     await tts.ttsPromise(
@@ -69,7 +69,7 @@ app.post('/api/voz', async (req, res) => {
     if (texto.length > 1000) {
       return res.status(400).json({
         sucesso: false,
-        mensagem: 'O texto deve ter até 1000 caracteres.'
+        mensagem: 'O texto deve ter até 1000 caracteres por trecho.'
       });
     }
 
@@ -84,14 +84,14 @@ app.post('/api/voz', async (req, res) => {
 
     await fs.mkdir(OUTPUT_DIR, { recursive: true });
 
-    const nomeArquivo = `voz-${Date.now()}.mp3`;
+    const nomeArquivo = `voz-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp3`;
     const caminhoArquivo = path.join(OUTPUT_DIR, nomeArquivo);
 
     const tts = new EdgeTTS({
       voice: vozEscolhida,
       lang: 'pt-BR',
       outputFormat: 'audio-24khz-48kbitrate-mono-mp3',
-      timeout: 30000
+      timeout: 60000
     });
 
     await tts.ttsPromise(texto.trim(), caminhoArquivo);
@@ -122,11 +122,12 @@ app.post('/api/render', async (req, res) => {
       durationInSeconds,
       characters,
       scenes,
-      audio
+      sceneDurations,
+      audioClips
     } = req.body || {};
 
     const duracao = Math.min(
-      60,
+      1800,
       Math.max(1, Number(durationInSeconds) || 10)
     );
 
@@ -136,7 +137,12 @@ app.post('/api/render', async (req, res) => {
       durationInSeconds: duracao,
       characters: Array.isArray(characters) ? characters : [],
       scenes: Array.isArray(scenes) ? scenes : [],
-      audio: audio || null
+      sceneDurations: Array.isArray(sceneDurations)
+        ? sceneDurations
+        : [],
+      audioClips: Array.isArray(audioClips)
+        ? audioClips
+        : []
     });
 
     res.json({
@@ -150,7 +156,7 @@ app.post('/api/render', async (req, res) => {
 
     res.status(500).json({
       sucesso: false,
-      mensagem: 'Não foi possível gerar o vídeo.'
+      mensagem: erro.message || 'Não foi possível gerar o vídeo.'
     });
   }
 });
