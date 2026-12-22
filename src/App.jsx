@@ -1,357 +1,173 @@
 
 import React, { useState, useEffect } from 'react';
+import { Player } from '@remotion/player';
 import CharacterCreator from './CharacterCreator.jsx';
 import VideoComposition from './VideoComposition.jsx';
 
 export default function App() {
   const [aba, setAba] = useState('inicio');
   const [personagens, setPersonagens] = useState([]);
-  const [personagemSelecionado, setPersonagemSelecionado] = useState(null);
   const [titulo, setTitulo] = useState('Meu primeiro vídeo');
-  const [descricao, setDescricao] = useState('');
-  const [estilo, setEstilo] = useState('3D');
-  const [duracao, setDuracao] = useState('30 segundos');
-  const [mensagem, setMensagem] = useState('');
+  const [fundo, setFundo] = useState('#101a35');
 
   useEffect(() => {
-    const salvos = JSON.parse(
-      localStorage.getItem('estudio-personagens') || '[]'
-    );
-    setPersonagens(salvos);
+    try {
+      const salvos = JSON.parse(
+        localStorage.getItem('estudio-personagens') || '[]'
+      );
+      setPersonagens(salvos);
+    } catch {
+      setPersonagens([]);
+    }
   }, []);
 
-  function salvarPersonagem(novo) {
-    setPersonagens(prev => {
-      const atualizados = [...prev.filter(p => p.id !== novo.id), novo];
-      localStorage.setItem(
-        'estudio-personagens',
-        JSON.stringify(atualizados)
-      );
-      return atualizados;
-    });
-    setPersonagemSelecionado(novo);
-    setMensagem('Personagem salvo com sucesso!');
-  }
-
-  function excluirPersonagem(id) {
-    const atualizados = personagens.filter(p => p.id !== id);
+  function salvarPersonagem(personagem) {
+    const atualizados = [...personagens, personagem];
     setPersonagens(atualizados);
     localStorage.setItem(
       'estudio-personagens',
       JSON.stringify(atualizados)
     );
-    if (personagemSelecionado?.id === id) {
-      setPersonagemSelecionado(null);
-    }
+    setAba('personagens');
   }
-
-  function criarProjeto() {
-    const projeto = {
-      titulo,
-      descricao,
-      estilo,
-      duracao,
-      personagem: personagemSelecionado,
-      data: new Date().toISOString()
-    };
-
-    localStorage.setItem(
-      'estudio-projeto-atual',
-      JSON.stringify(projeto)
-    );
-
-    setMensagem('Projeto salvo no navegador!');
-  }
-
-  const botao = (ativo = false) => ({
-    padding: '13px 17px',
-    border: '1px solid #344365',
-    borderRadius: 10,
-    background: ativo ? '#7055e9' : '#1a2540',
-    color: 'white',
-    cursor: 'pointer',
-    fontWeight: 'bold'
-  });
-
-  const campo = {
-    width: '100%',
-    boxSizing: 'border-box',
-    padding: 13,
-    borderRadius: 9,
-    border: '1px solid #405078',
-    background: '#111a30',
-    color: 'white',
-    margin: '8px 0 17px',
-    fontSize: 16
-  };
 
   return (
-    <div style={{
+    <main style={{
       minHeight: '100vh',
-      background: '#0b1020',
+      background: '#080d1c',
       color: 'white',
-      fontFamily: 'Arial, sans-serif'
+      fontFamily: 'Arial, sans-serif',
+      padding: 20
     }}>
-      <header style={{
-        padding: 20,
-        background: '#151e35',
-        borderBottom: '1px solid #303c5c'
-      }}>
-        <h1 style={{ margin: 0 }}>🎬 ESTÚDIO IA</h1>
-        <p style={{ color: '#aab8d5' }}>
-          Seu estúdio de criação de vídeos
-        </p>
-
-        <nav style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: 8
-        }}>
-          {[
-            ['inicio', '🏠 Início'],
-            ['personagens', '🎭 Personagens'],
-            ['projeto', '🎬 Criar vídeo'],
-            ['previa', '▶️ Prévia']
-          ].map(([id, nome]) => (
-            <button
-              key={id}
-              style={botao(aba === id)}
-              onClick={() => setAba(id)}
-            >
-              {nome}
-            </button>
-          ))}
-        </nav>
+      <header style={{ textAlign: 'center', marginBottom: 25 }}>
+        <h1>🎬 Estúdio IA</h1>
+        <p>Seu estúdio de criação de vídeos</p>
       </header>
 
-      <main style={{
-        maxWidth: 1100,
-        margin: 'auto',
-        padding: 20
+      <nav style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        gap: 8,
+        justifyContent: 'center',
+        marginBottom: 25
       }}>
-        {mensagem && (
+        {[
+          ['inicio', 'Início'],
+          ['personagens', 'Personagens'],
+          ['criar', 'Criar personagem'],
+          ['projeto', 'Projeto'],
+          ['previa', 'Prévia do vídeo']
+        ].map(([id, nome]) => (
+          <button
+            key={id}
+            onClick={() => setAba(id)}
+            style={{
+              padding: '12px 15px',
+              borderRadius: 10,
+              border: 0,
+              background: aba === id ? '#7547ff' : '#202943',
+              color: 'white',
+              cursor: 'pointer'
+            }}
+          >
+            {nome}
+          </button>
+        ))}
+      </nav>
+
+      {aba === 'inicio' && (
+        <section style={{ textAlign: 'center' }}>
+          <h2>Bem-vindo ao Estúdio IA!</h2>
+          <p>Crie personagens e prepare seus vídeos.</p>
+          <button onClick={() => setAba('criar')}>
+            Criar meu primeiro personagem
+          </button>
+        </section>
+      )}
+
+      {aba === 'criar' && (
+        <CharacterCreator onSave={salvarPersonagem} />
+      )}
+
+      {aba === 'personagens' && (
+        <section>
+          <h2>Meus personagens</h2>
+          {personagens.length === 0 ? (
+            <p>Você ainda não criou personagens.</p>
+          ) : (
+            personagens.map((p, i) => (
+              <article key={p.id || i} style={{
+                background: '#18223b',
+                padding: 15,
+                borderRadius: 12,
+                marginBottom: 10
+              }}>
+                <h3>{p.name || 'Personagem sem nome'}</h3>
+                <p>{p.description || 'Sem descrição'}</p>
+                <p>Estilo: {p.style || 'Não informado'}</p>
+              </article>
+            ))
+          )}
+        </section>
+      )}
+
+      {aba === 'projeto' && (
+        <section style={{ maxWidth: 500, margin: 'auto' }}>
+          <h2>Configurar vídeo</h2>
+          <label>Título do vídeo</label>
+          <input
+            value={titulo}
+            onChange={e => setTitulo(e.target.value)}
+            style={{
+              display: 'block',
+              width: '100%',
+              padding: 12,
+              margin: '10px 0 20px',
+              boxSizing: 'border-box'
+            }}
+          />
+          <label>Cor de fundo</label>
+          <input
+            type="color"
+            value={fundo}
+            onChange={e => setFundo(e.target.value)}
+          />
+          <p>Personagens cadastrados: {personagens.length}</p>
+          <button onClick={() => setAba('previa')}>
+            Ver prévia
+          </button>
+        </section>
+      )}
+
+      {aba === 'previa' && (
+        <section>
+          <h2>Prévia do vídeo</h2>
           <div style={{
-            padding: 12,
-            background: '#174b38',
-            borderRadius: 9,
-            marginBottom: 18
+            width: '100%',
+            maxWidth: 900,
+            margin: 'auto',
+            overflow: 'hidden',
+            borderRadius: 12
           }}>
-            {mensagem}
-            <button
-              onClick={() => setMensagem('')}
-              style={{ ...botao(), float: 'right', padding: 5 }}
-            >
-              Fechar
-            </button>
-          </div>
-        )}
-
-        {aba === 'inicio' && (
-          <section>
-            <h2>Bem-vindo ao seu estúdio!</h2>
-            <p>
-              Crie personagens, organize seus projetos e prepare
-              seus vídeos em um só lugar.
-            </p>
-
-            <div style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit,minmax(210px,1fr))',
-              gap: 15
-            }}>
-              {[
-                ['🎭', 'Personagens', personagens.length],
-                ['🎬', 'Projetos', 'Criação de vídeos'],
-                ['💾', 'Armazenamento', 'Neste navegador']
-              ].map(([icone, nome, valor]) => (
-                <div key={nome} style={{
-                  padding: 22,
-                  background: '#18233d',
-                  borderRadius: 15
-                }}>
-                  <h2>{icone} {nome}</h2>
-                  <p>{valor}</p>
-                </div>
-              ))}
-            </div>
-
-            <button
-              style={botao(true)}
-              onClick={() => setAba('projeto')}
-            >
-              Começar a criar vídeo
-            </button>
-          </section>
-        )}
-
-        {aba === 'personagens' && (
-          <section>
-            <h2>🎭 Seus personagens</h2>
-
-            <button
-              style={botao(true)}
-              onClick={() => setAba('criar-personagem')}
-            >
-              + Criar personagem
-            </button>
-
-            <div style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))',
-              gap: 15,
-              marginTop: 20
-            }}>
-              {personagens.map(p => (
-                <div key={p.id} style={{
-                  background: '#192440',
-                  padding: 17,
-                  borderRadius: 13
-                }}>
-                  <h3>{p.name}</h3>
-                  <p>{p.style} • {p.outfit}</p>
-
-                  <button
-                    style={botao(true)}
-                    onClick={() => {
-                      setPersonagemSelecionado(p);
-                      setAba('projeto');
-                    }}
-                  >
-                    Usar no vídeo
-                  </button>
-
-                  <button
-                    style={botao()}
-                    onClick={() => excluirPersonagem(p.id)}
-                  >
-                    Excluir
-                  </button>
-                </div>
-              ))}
-            </div>
-
-            {personagens.length === 0 && (
-              <p>Você ainda não salvou personagens.</p>
-            )}
-          </section>
-        )}
-
-        {aba === 'criar-personagem' && (
-          <CharacterCreator onSave={salvarPersonagem} />
-        )}
-
-        {aba === 'projeto' && (
-          <section>
-            <h2>🎬 Criar novo vídeo</h2>
-
-            <label>Título do vídeo</label>
-            <input
-              style={campo}
-              value={titulo}
-              onChange={e => setTitulo(e.target.value)}
-            />
-
-            <label>Descrição da história</label>
-            <textarea
-              style={{ ...campo, minHeight: 120 }}
-              value={descricao}
-              onChange={e => setDescricao(e.target.value)}
-              placeholder="Descreva o que acontece no vídeo..."
-            />
-
-            <label>Estilo visual</label>
-            <select
-              style={campo}
-              value={estilo}
-              onChange={e => setEstilo(e.target.value)}
-            >
-              <option>3D</option>
-              <option>2D</option>
-              <option>Anime</option>
-              <option>Cartoon</option>
-            </select>
-
-            <label>Duração desejada</label>
-            <select
-              style={campo}
-              value={duracao}
-              onChange={e => setDuracao(e.target.value)}
-            >
-              <option>15 segundos</option>
-              <option>30 segundos</option>
-              <option>1 minuto</option>
-              <option>3 minutos</option>
-              <option>5 minutos</option>
-            </select>
-
-            <label>Personagem</label>
-            <select
-              style={campo}
-              value={personagemSelecionado?.id || ''}
-              onChange={e => {
-                const p = personagens.find(
-                  item => item.id === e.target.value
-                );
-                setPersonagemSelecionado(p || null);
+            <Player
+              component={VideoComposition}
+              durationInFrames={900}
+              compositionWidth={1920}
+              compositionHeight={1080}
+              fps={30}
+              inputProps={{
+                title: titulo,
+                background: fundo,
+                characters: personagens,
+                scenes: [],
+                audio: null
               }}
-            >
-              <option value="">Nenhum personagem</option>
-              {personagens.map(p => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-
-            <button
-              style={botao(true)}
-              onClick={criarProjeto}
-            >
-              💾 Salvar projeto
-            </button>
-
-            <button
-              style={botao()}
-              onClick={() => setAba('previa')}
-            >
-              ▶️ Abrir prévia
-            </button>
-          </section>
-        )}
-
-        {aba === 'previa' && (
-          <section>
-            <h2>▶️ Prévia do vídeo</h2>
-
-            <div style={{
-              aspectRatio: '16 / 9',
-              overflow: 'hidden',
-              borderRadius: 14,
-              background: '#18233d'
-            }}>
-              <VideoComposition
-                title={titulo}
-                background="#18233d"
-                characters={personagemSelecionado
-                  ? [personagemSelecionado]
-                  : []
-                }
-                scenes={descricao
-                  ? [{ name: titulo, description: descricao }]
-                  : []
-                }
-              />
-            </div>
-
-            <button
-              style={botao()}
-              onClick={() => setAba('projeto')}
-            >
-              Voltar ao editor
-            </button>
-          </section>
-        )}
-      </main>
-    </div>
+              style={{ width: '100%' }}
+              controls
+            />
+          </div>
+        </section>
+      )}
+    </main>
   );
 }
