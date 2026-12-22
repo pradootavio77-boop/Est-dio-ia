@@ -7,7 +7,23 @@ import path from 'node:path';
 const ENTRY = './src/remotion.jsx';
 const OUTPUT_DIR = './out';
 
-export async function renderVideo({
+let serveUrlPromise = null;
+let filaRenderizacao = Promise.resolve();
+
+async function obterBundle() {
+  if (!serveUrlPromise) {
+    serveUrlPromise = bundle({
+      entryPoint: path.resolve(ENTRY)
+    }).catch((erro) => {
+      serveUrlPromise = null;
+      throw erro;
+    });
+  }
+
+  return serveUrlPromise;
+}
+
+async function renderizarVideo({
   title = 'Meu vídeo criado no Estúdio IA',
   background = '#101a35',
   durationInSeconds = 10,
@@ -18,9 +34,7 @@ export async function renderVideo({
 }) {
   await fs.mkdir(OUTPUT_DIR, { recursive: true });
 
-  const serveUrl = await bundle({
-    entryPoint: path.resolve(ENTRY)
-  });
+  const serveUrl = await obterBundle();
 
   const inputProps = {
     title,
@@ -67,8 +81,19 @@ export async function renderVideo({
     codec: 'h264',
     audioCodec: 'aac',
     outputLocation,
-    inputProps
+    inputProps,
+    concurrency: 1
   });
 
   return { fileName, outputLocation };
+}
+
+export function renderVideo(opcoes) {
+  const tarefa = filaRenderizacao.then(() =>
+    renderizarVideo(opcoes)
+  );
+
+  filaRenderizacao = tarefa.catch(() => {});
+
+  return tarefa;
 }
