@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from './supabase.js';
-import App from './App.jsx';
+import CloudApp from './CloudApp.jsx';
 
 export default function AuthGate() {
   const [sessao, setSessao] = useState(null);
@@ -83,7 +83,8 @@ export default function AuthGate() {
             Sair
           </button>
         </div>
-        <App userId={sessao.user.id} />
+
+        <CloudApp userId={sessao.user.id} />
       </>
     );
   }
@@ -92,7 +93,9 @@ export default function AuthGate() {
     <main style={estiloPagina}>
       <form onSubmit={acessar} style={cartao}>
         <h1>🎬 Estúdio IA</h1>
-        <h2>{modo === 'entrar' ? 'Entrar na conta' : 'Criar conta'}</h2>
+        <h2>
+          {modo === 'entrar' ? 'Entrar na conta' : 'Criar conta'}
+        </h2>
 
         <label>E-mail</label>
         <input
