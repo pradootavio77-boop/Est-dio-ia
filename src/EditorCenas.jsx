@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 
 export default function EditorCenas({
   cenas = [],
@@ -6,6 +6,8 @@ export default function EditorCenas({
   sceneDurations = [],
   onDurationsChange
 }) {
+  const [enviandoImagem, setEnviandoImagem] = useState(null);
+
   const estilo = {
     width: '100%',
     padding: 12,
@@ -30,12 +32,85 @@ export default function EditorCenas({
 
   function atualizarCena(indice, campo, valor) {
     const novasCenas = cenas.map((cena, i) =>
-      i === indice
-        ? { ...cena, [campo]: valor }
-        : cena
+      i === indice ? { ...cena, [campo]: valor } : cena
     );
 
     onChange(novasCenas);
+  }
+
+  async function prepararImagem(arquivo) {
+    return new Promise((resolve, reject) => {
+      const leitor = new FileReader();
+
+      leitor.onload = () => {
+        const imagem = new Image();
+
+        imagem.onload = () => {
+          const limite = 1280;
+          const proporcao = Math.min(
+            1,
+            limite / Math.max(imagem.width, imagem.height)
+          );
+
+          const largura = Math.round(imagem.width * proporcao);
+          const altura = Math.round(imagem.height * proporcao);
+
+          const canvas = document.createElement('canvas');
+          canvas.width = largura;
+          canvas.height = altura;
+
+          const contexto = canvas.getContext('2d');
+
+          if (!contexto) {
+            reject(new Error('Não consegui preparar esta imagem.'));
+            return;
+          }
+
+          contexto.drawImage(imagem, 0, 0, largura, altura);
+
+          resolve(canvas.toDataURL('image/jpeg', 0.78));
+        };
+
+        imagem.onerror = () => {
+          reject(new Error('Não consegui abrir esta imagem.'));
+        };
+
+        imagem.src = leitor.result;
+      };
+
+      leitor.onerror = () => {
+        reject(new Error('Não consegui ler o arquivo escolhido.'));
+      };
+
+      leitor.readAsDataURL(arquivo);
+    });
+  }
+
+  async function escolherImagem(indice, arquivo) {
+    if (!arquivo) return;
+
+    if (!arquivo.type.startsWith('image/')) {
+      alert('Escolha um arquivo de imagem.');
+      return;
+    }
+
+    setEnviandoImagem(indice);
+
+    try {
+      const imagemPreparada = await prepararImagem(arquivo);
+
+      atualizarCena(indice, 'imageData', imagemPreparada);
+      atualizarCena(indice, 'imageSource', 'upload');
+    } catch (erro) {
+      alert(erro.message || 'Não consegui carregar a imagem.');
+    } finally {
+      setEnviandoImagem(null);
+    }
+  }
+
+  function removerImagem(indice) {
+    atualizarCena(indice, 'imageData', '');
+    atualizarCena(indice, 'imageSource', '');
   }
 
   function moverCena(indice, direcao) {
@@ -86,7 +161,9 @@ export default function EditorCenas({
       description: '',
       dialogue: '',
       action: 'parado',
-      background: '#172554'
+      background: '#172554',
+      imageData: '',
+      imageSource: ''
     };
 
     onChange([...cenas, novaCena]);
@@ -119,8 +196,7 @@ export default function EditorCenas({
       <h2>✏️ Editor de cenas</h2>
 
       <p style={{ color: '#b8c4df' }}>
-        Edite os textos, as falas, as cores e a duração.
-        Você também pode reorganizar a sequência do vídeo.
+        Edite textos, falas, cores, duração e imagens de cada cena.
       </p>
 
       <div style={{
@@ -243,6 +319,79 @@ export default function EditorCenas({
               margin: '10px 0 18px'
             }}
           />
+
+          <div style={{
+            background: '#101a35',
+            padding: 14,
+            borderRadius: 10,
+            margin: '15px 0'
+          }}>
+            <h3>🖼️ Imagem desta cena</h3>
+
+            {cena.imageData ? (
+              <>
+                <img
+                  src={cena.imageData}
+                  alt={`Imagem da cena ${indice + 1}`}
+                  style={{
+                    display: 'block',
+                    width: '100%',
+                    maxHeight: 260,
+                    objectFit: 'contain',
+                    borderRadius: 8,
+                    marginBottom: 12
+                  }}
+                />
+
+                <p style={{ color: '#64e6bb' }}>
+                  ✓ Imagem adicionada à cena!
+                </p>
+
+                <button
+                  style={{
+                    ...botao,
+                    background: '#b83d55',
+                    width: '100%',
+                    marginBottom: 10
+                  }}
+                  onClick={() => removerImagem(indice)}
+                >
+                  Remover imagem
+                </button>
+              </>
+            ) : (
+              <p style={{ color: '#b8c4df' }}>
+                Esta cena ainda não tem imagem.
+              </p>
+            )}
+
+            <label
+              style={{
+                display: 'block',
+                background: '#7547ff',
+                padding: 14,
+                borderRadius: 8,
+                textAlign: 'center',
+                fontWeight: 'bold',
+                cursor: 'pointer'
+              }}
+            >
+              {enviandoImagem === indice
+                ? 'Preparando imagem...'
+                : '📱 Escolher imagem da galeria'}
+
+              <input
+                type="file"
+                accept="image/*"
+                disabled={enviandoImagem !== null}
+                onChange={e => {
+                  escolherImagem(indice, e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+                style={{ display: 'none' }}
+              />
+            </label>
+          </div>
 
           <label>Duração da cena em segundos</label>
           <input
