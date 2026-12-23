@@ -597,9 +597,7 @@ export default function App() {
     color: 'white',
     fontWeight: 'bold',
     cursor: 'pointer'
-  };
-
-  const duracaoPreviaFrames = Math.max(
+  };  const duracaoPreviaFrames = Math.max(
     FPS,
     Math.ceil(
       (sceneDurations.length
