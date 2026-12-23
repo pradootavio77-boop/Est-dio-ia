@@ -93,7 +93,7 @@ async function exigirUsuario(req, res, next) {
 
 // CRIPTOGRAFIA AES-256-GCM
 function obterChaveMestra() {
-  const valor = process.env.AI_ENCRYPTION_KEY || '';
+  const valor = process.env.AI_ENCRYPTION || '';
 
   if (!/^[a-fA-F0-9]{64}$/.test(valor)) {
     throw new Error(
@@ -157,7 +157,7 @@ app.get('/api/status', (req, res) => {
     cofreConfigurado: Boolean(
       supabaseAdmin &&
       /^[a-fA-F0-9]{64}$/.test(
-        process.env.AI_ENCRYPTION_KEY || ''
+        process.env.AI_ENCRYPTION || ''
       )
     )
   });
