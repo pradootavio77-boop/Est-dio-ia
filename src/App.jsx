@@ -725,3 +725,553 @@ export default function App() {
           </button>
         ))}
       </nav>
+
+    borderRadius: 8,
+    border: '1px solid #394565',
+    background: '#18223b',
+    color: 'white'
+  };
+
+  const buttonStyle = {
+    padding: 13,
+    border: 0,
+    borderRadius: 10,
+    background: '#7547ff',
+    color: 'white',
+    fontWeight: 'bold',
+    cursor: 'pointer'
+  };
+
+  const duracaoPreviaFrames = Math.max(
+    FPS,
+    Math.ceil(
+      (sceneDurations.length
+        ? sceneDurations.reduce((a, b) => a + b, 0)
+        : cenas.length * DURACAO_MINIMA_CENA) * FPS
+    )
+  );
+
+  const propsPrevia = {
+    title: titulo,
+    background: fundo,
+    characters: personagensDaHistoria,
+    scenes: cenas,
+    sceneDurations,
+    audioClips
+  };
+
+  return (
+    <main style={{
+      minHeight: '100vh',
+      background: '#080d1c',
+      color: 'white',
+      fontFamily: 'Arial, sans-serif',
+      padding: 20
+    }}>
+      <header style={{ textAlign: 'center', marginBottom: 25 }}>
+        <h1>🎬 Estúdio IA</h1>
+        <p>Seu estúdio de criação de vídeos</p>
+      </header>
+
+      <nav style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        gap: 8,
+        justifyContent: 'center',
+        marginBottom: 25
+      }}>
+        {[
+          ['inicio', 'Início'],
+          ['personagens', 'Personagens'],
+          ['criar', 'Criar personagem'],
+          ['projeto', 'Criar história'],
+          ['editor', '✏️ Editar cenas'],
+          ['previa', 'Prévia do vídeo'],
+          ['videos', '📁 Meus vídeos'],
+          ['conexoes', '🔌 Conexões de IA']
+        ].map(([id, nome]) => (
+          <button
+            key={id}
+            onClick={() => {
+              setAba(id);
+              if (id === 'videos') carregarVideos();
+            }}
+            style={{
+              ...buttonStyle,
+              background: aba === id ? '#7547ff' : '#202943'
+            }}
+          >
+            {nome}
+          </button>
+        ))}
+      </nav>
+
+      {mensagem && (
+        <p style={{
+          background: '#18223b',
+          padding: 12,
+          borderRadius: 8,
+          textAlign: 'center'
+        }}>
+          {mensagem}
+        </p>
+      )}
+
+      {aba === 'conexoes' && <AIConnections />}
+
+      {aba === 'inicio' && (
+        <section style={{ textAlign: 'center' }}>
+          <h2>Bem-vindo ao Estúdio IA!</h2>
+          <p>Crie personagens, invente histórias e transforme tudo em vídeo.</p>
+          <button
+            style={buttonStyle}
+            onClick={() => setAba('projeto')}
+          >
+            Começar uma história
+          </button>
+        </section>
+      )}
+
+      {aba === 'criar' && (
+        <CharacterCreator
+          key={personagemEditando?.id || 'novo'}
+          initialCharacter={personagemEditando}
+          onSave={salvarPersonagem}
+        />
+      )}
+
+      {aba === 'personagens' && (
+        <section>
+          <h2>Meus personagens ({personagens.length})</h2>
+
+          {personagens.length === 0 ? (
+            <p>Você ainda não criou personagens.</p>
+          ) : (
+            personagens.map((p, i) => (
+              <article key={p.id || i} style={{
+                background: '#18223b',
+                padding: 15,
+                borderRadius: 12,
+                marginBottom: 12
+              }}>
+                <h3>{p.name || 'Personagem sem nome'}</h3>
+                <p>{p.description || 'Sem descrição'}</p>
+                <p>Estilo: {p.style || 'Não informado'}</p>
+
+                <div style={{
+                  display: 'flex',
+                  gap: 10,
+                  flexWrap: 'wrap'
+                }}>
+                  <button
+                    style={buttonStyle}
+                    onClick={() => {
+                      setPersonagemEditando(p);
+                      setAba('criar');
+                    }}
+                  >
+                    ✏️ Editar
+                  </button>
+
+                  <button
+                    style={{ ...buttonStyle, background: '#b83d55' }}
+                    onClick={() => excluirPersonagem(p.id)}
+                  >
+                    🗑️ Excluir
+                  </button>
+                </div>
+              </article>
+            ))
+          )}
+
+          <button
+            style={buttonStyle}
+            onClick={() => {
+              setPersonagemEditando(null);
+              setAba('criar');
+            }}
+          >
+            Adicionar personagem
+          </button>
+        </section>
+      )}
+
+      {aba === 'editor' && (
+        <section>
+          {cenas.length === 0 ? (
+            <div style={{ textAlign: 'center' }}>
+              <h2>✏️ Editor de cenas</h2>
+              <p>Crie uma história primeiro para editar suas cenas.</p>
+              <button style={buttonStyle} onClick={() => setAba('projeto')}>
+                Criar história
+              </button>
+            </div>
+          ) : (
+            <EditorCenas
+              cenas={cenas}
+              onChange={atualizarCenasEditadas}
+              sceneDurations={sceneDurations}
+              onDurationsChange={atualizarDuracoesEditadas}
+            />
+          )}
+        </section>
+      )}
+
+      {aba === 'projeto' && (
+        <section style={{ maxWidth: 650, margin: 'auto' }}>
+          <h2>📖 Criador de histórias</h2>
+
+          <label>Qual é a história?</label>
+          <textarea
+            value={ideia}
+            onChange={e => setIdeia(e.target.value)}
+            placeholder="Um menino encontra um dragão mágico..."
+            rows={4}
+            style={inputStyle}
+          />
+
+          <div style={{
+            background: '#18223b',
+            border: '1px solid #394565',
+            borderRadius: 12,
+            padding: 16,
+            margin: '18px 0'
+          }}>
+            <h3>📝 Ou use seu próprio roteiro</h3>
+            <p style={{ color: '#c5cde0' }}>
+              Cole seu roteiro completo. A IA vai analisar a história e organizar
+              as cenas, os personagens e as falas.
+            </p>
+
+            <textarea
+              value={roteiroProprio}
+              onChange={e => setRoteiroProprio(e.target.value)}
+              placeholder={'Cena de abertura...\n\nPersonagem: Esta é minha fala.\n\nA próxima parte da história...'}
+              rows={8}
+              style={inputStyle}
+            />
+
+            <button
+              style={{
+                ...buttonStyle,
+                display: 'block',
+                width: '100%',
+                background: '#168b73',
+                opacity: gerandoRoteiro ? 0.7 : 1
+              }}
+              disabled={gerandoRoteiro}
+              onClick={criarHistoriaDoRoteiro}
+            >
+              {gerandoRoteiro
+                ? '🤖 IA organizando seu roteiro...'
+                : '✨ Transformar meu roteiro com IA'}
+            </button>
+          </div>
+
+          <label>Gênero</label>
+          <select
+            value={genero}
+            onChange={e => setGenero(e.target.value)}
+            style={inputStyle}
+          >
+            {['Aventura', 'Comédia', 'Fantasia', 'Drama', 'Terror', 'Romance'].map(x =>
+              <option key={x}>{x}</option>
+            )}
+          </select>
+
+          <label>Quantidade de cenas</label>
+          <select
+            value={quantidadeCenas}
+            onChange={e => setQuantidadeCenas(Number(e.target.value))}
+            style={inputStyle}
+          >
+            <option value={5}>5 cenas</option>
+            <option value={8}>8 cenas</option>
+            <option value={10}>10 cenas</option>
+          </select>
+
+          <label>Título do vídeo</label>
+          <input
+            value={titulo}
+            onChange={e => setTitulo(e.target.value)}
+            style={inputStyle}
+          />
+
+          <label>Cor de fundo</label>
+          <input
+            type="color"
+            value={fundo}
+            onChange={e => setFundo(e.target.value)}
+          />
+
+          <h3>🎭 Escolha os personagens da história</h3>
+
+          {personagens.length === 0 ? (
+            <p>Você ainda não tem personagens. Crie um na aba Personagens.</p>
+          ) : (
+            personagens.map(p => (
+              <label key={p.id} style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 12,
+                padding: 12,
+                marginBottom: 8,
+                background: '#18223b',
+                borderRadius: 8,
+                cursor: 'pointer'
+              }}>
+                <input
+                  type="checkbox"
+                  checked={personagensSelecionados.includes(p.id)}
+                  onChange={e => {
+                    setPersonagensSelecionados(atual =>
+                      e.target.checked
+                        ? [...new Set([...atual, p.id])]
+                        : atual.filter(id => id !== p.id)
+                    );
+                  }}
+                />
+                <span>{p.name}</span>
+              </label>
+            ))
+          )}
+
+          <p>Personagens escolhidos: {personagensDaHistoria.length}</p>
+
+          <button
+            style={{
+              ...buttonStyle,
+              display: 'block',
+              width: '100%',
+              marginTop: 20
+            }}
+            onClick={criarHistoria}
+          >
+            ✨ Criar história e cenas
+          </button>
+
+          {cenas.map((cena, i) => (
+            <article key={cena.id || i} style={{
+              background: '#18223b',
+              padding: 16,
+              borderRadius: 12,
+              marginTop: 12
+            }}>
+              <h3>{i + 1}. {cena.name}</h3>
+              <p>{cena.description}</p>
+              <p>💬 {cena.dialogue}</p>
+              <p>Ação: {cena.action}</p>
+              <small>
+                {(sceneDurations[i] || DURACAO_MINIMA_CENA).toFixed(1)} segundos
+              </small>
+            </article>
+          ))}
+
+          {cenas.length > 0 && (
+            <>
+              <p>Duração total: {duracao.toFixed(1)} segundos</p>
+
+              <label>🎙️ Escolha a voz da narração</label>
+              <select
+                value={voz}
+                onChange={e => setVoz(e.target.value)}
+                style={inputStyle}
+                disabled={gerandoAudio}
+              >
+                <option value="pt-BR-FranciscaNeural">
+                  Francisca — voz feminina
+                </option>
+                <option value="pt-BR-AntonioNeural">
+                  Antonio — voz masculina
+                </option>
+              </select>
+
+              <button
+                style={{
+                  ...buttonStyle,
+                  display: 'block',
+                  width: '100%',
+                  marginBottom: 12,
+                  background: '#168b73'
+                }}
+                disabled={gerandoAudio}
+                onClick={gerarNarracao}
+              >
+                {gerandoAudio
+                  ? '🎙️ Gerando narração...'
+                  : audioClips.length
+                    ? '🔄 Gerar narração novamente'
+                    : '🎙️ Gerar narração das cenas'}
+              </button>
+
+              {audioClips.length > 0 && (
+                <p style={{ color: '#64e6bb' }}>
+                  ✓ {audioClips.length} trechos de áudio gerados.
+                </p>
+              )}
+
+              <button
+                style={{
+                  ...buttonStyle,
+                  width: '100%',
+                  marginTop: 8
+                }}
+                onClick={() => setAba('previa')}
+              >
+                Assistir prévia
+              </button>
+
+              <button
+                style={{
+                  ...buttonStyle,
+                  width: '100%',
+                  marginTop: 12
+                }}
+                disabled={gerando || gerandoAudio}
+                onClick={gerarVideo}
+              >
+                {gerando ? 'Gerando...' : '🎥 Exportar vídeo MP4'}
+              </button>
+            </>
+          )}
+        </section>
+      )}
+
+      {aba === 'previa' && (
+        <section style={{ maxWidth: 1000, margin: 'auto' }}>
+          <h2>🎬 Prévia do vídeo</h2>
+
+          {cenas.length === 0 ? (
+            <p>Crie uma história primeiro para assistir à prévia.</p>
+          ) : (
+            <Player
+              component={VideoComposition}
+              inputProps={propsPrevia}
+              durationInFrames={duracaoPreviaFrames}
+              compositionWidth={1920}
+              compositionHeight={1080}
+              fps={FPS}
+              controls
+              style={{ width: '100%', maxWidth: '100%' }}
+            />
+          )}
+
+          {videoUrl && (
+            <div style={{ marginTop: 20 }}>
+              <h3>Vídeo pronto!</h3>
+
+              <video
+                src={videoUrl}
+                controls
+                style={{ width: '100%', borderRadius: 12 }}
+              />
+
+              <a
+                href={videoUrl}
+                download
+                style={{
+                  display: 'block',
+                  marginTop: 15,
+                  color: '#a78bfa',
+                  fontWeight: 'bold'
+                }}
+              >
+                ⬇️ Baixar vídeo MP4
+              </a>
+
+              <p>Também tentamos guardar uma cópia em Meus vídeos.</p>
+            </div>
+          )}
+        </section>
+      )}
+
+      {aba === 'videos' && (
+        <section style={{ maxWidth: 900, margin: 'auto' }}>
+          <h2>📁 Meus vídeos</h2>
+          <p>Seus vídeos guardados neste aparelho e navegador.</p>
+
+          {videosSalvos.length === 0 ? (
+            <div style={{
+              background: '#18223b',
+              padding: 22,
+              borderRadius: 12,
+              textAlign: 'center'
+            }}>
+              <h3>Nenhum vídeo salvo ainda</h3>
+              <p>Quando você exportar um vídeo, ele aparecerá aqui.</p>
+
+              <button
+                style={buttonStyle}
+                onClick={() => setAba('projeto')}
+              >
+                Criar meu primeiro vídeo
+              </button>
+            </div>
+          ) : (
+            <>
+              <p>{videosSalvos.length} vídeo(s) salvo(s)</p>
+
+              {videosSalvos.map(video => (
+                <article key={video.id} style={{
+                  background: '#18223b',
+                  padding: 15,
+                  borderRadius: 12,
+                  marginBottom: 18
+                }}>
+                  <h3>{video.titulo}</h3>
+
+                  <p style={{ color: '#aab4d0' }}>
+                    Salvo em: {new Date(video.data).toLocaleString('pt-BR')}
+                  </p>
+
+                  {urlsVideos[video.id] && (
+                    <video
+                      src={urlsVideos[video.id]}
+                      controls
+                      style={{ width: '100%', borderRadius: 10 }}
+                    />
+                  )}
+
+                  <div style={{
+                    display: 'flex',
+                    gap: 8,
+                    flexWrap: 'wrap',
+                    marginTop: 12
+                  }}>
+                    {urlsVideos[video.id] && (
+                      <a
+                        href={urlsVideos[video.id]}
+                        download={`${video.titulo}.mp4`}
+                        style={{
+                          ...buttonStyle,
+                          textDecoration: 'none',
+                          display: 'inline-block'
+                        }}
+                      >
+                        ⬇️ Baixar
+                      </a>
+                    )}
+
+                    <button
+                      style={buttonStyle}
+                      onClick={() => mudarNomeVideo(video)}
+                    >
+                      ✏️ Renomear
+                    </button>
+
+                    <button
+                      style={{ ...buttonStyle, background: '#b83d55' }}
+                      onClick={() => apagarVideo(video.id)}
+                    >
+                      🗑️ Excluir
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </>
+          )}
+        </section>
+      )}
+    </main>
+  );
+}
