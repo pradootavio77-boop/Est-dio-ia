@@ -498,7 +498,9 @@ export default function App() {
     } finally {
       setGerandoAudio(false);
     }
-      async function gerarVideo() {
+  }
+
+  async function gerarVideo() {
     if (!cenas.length) {
       setMensagem('Crie uma história primeiro.');
       return;
@@ -600,9 +602,7 @@ export default function App() {
       setMensagem(
         'A exportação local não funcionou neste aparelho. Tentando o servidor...'
       );
-    }
-
-    try {
+    }    try {
       const resposta = await fetch('/api/render', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1194,4 +1194,3 @@ export default function App() {
     </main>
   );
 }
-  }
