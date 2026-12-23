@@ -4,6 +4,7 @@ import { renderMediaOnWeb, canRenderMediaOnWeb } from '@remotion/web-renderer';
 import CharacterCreator from './CharacterCreator.jsx';
 import EditorCenas from './EditorCenas.jsx';
 import VideoComposition from './VideoComposition.jsx';
+import AIConnections from './AIConnections.jsx';
 import { generateStory } from './storyEngine.js';
 import {
   listarVideos,
@@ -397,8 +398,7 @@ export default function App() {
       );
     } finally {
       setGerandoRoteiro(false);
-    }
-  }
+    }  }
 
   async function gerarNarracao() {
     if (!cenas.length) {
@@ -709,7 +709,8 @@ export default function App() {
           ['projeto', 'Criar história'],
           ['editor', '✏️ Editar cenas'],
           ['previa', 'Prévia do vídeo'],
-          ['videos', '📁 Meus vídeos']
+          ['videos', '📁 Meus vídeos'],
+          ['conexoes', '🔌 Conexões de IA']
         ].map(([id, nome]) => (
           <button
             key={id}
@@ -737,6 +738,8 @@ export default function App() {
           {mensagem}
         </p>
       )}
+
+      {aba === 'conexoes' && <AIConnections />}
 
       {aba === 'inicio' && (
         <section style={{ textAlign: 'center' }}>
@@ -1098,99 +1101,4 @@ export default function App() {
                 ⬇️ Baixar vídeo MP4
               </a>
 
-              <p>Também tentamos guardar uma cópia em Meus vídeos.</p>
-            </div>
-          )}
-        </section>
-      )}
-
-      {aba === 'videos' && (
-        <section style={{ maxWidth: 900, margin: 'auto' }}>
-          <h2>📁 Meus vídeos</h2>
-          <p>Seus vídeos guardados neste aparelho e navegador.</p>
-
-          {videosSalvos.length === 0 ? (
-            <div style={{
-              background: '#18223b',
-              padding: 22,
-              borderRadius: 12,
-              textAlign: 'center'
-            }}>
-              <h3>Nenhum vídeo salvo ainda</h3>
-              <p>Quando você exportar um vídeo, ele aparecerá aqui.</p>
-
-              <button
-                style={buttonStyle}
-                onClick={() => setAba('projeto')}
-              >
-                Criar meu primeiro vídeo
-              </button>
-            </div>
-          ) : (
-            <>
-              <p>{videosSalvos.length} vídeo(s) salvo(s)</p>
-
-              {videosSalvos.map(video => (
-                <article key={video.id} style={{
-                  background: '#18223b',
-                  padding: 15,
-                  borderRadius: 12,
-                  marginBottom: 18
-                }}>
-                  <h3>{video.titulo}</h3>
-
-                  <p style={{ color: '#aab4d0' }}>
-                    Salvo em: {new Date(video.data).toLocaleString('pt-BR')}
-                  </p>
-
-                  {urlsVideos[video.id] && (
-                    <video
-                      src={urlsVideos[video.id]}
-                      controls
-                      style={{ width: '100%', borderRadius: 10 }}
-                    />
-                  )}
-
-                  <div style={{
-                    display: 'flex',
-                    gap: 8,
-                    flexWrap: 'wrap',
-                    marginTop: 12
-                  }}>
-                    {urlsVideos[video.id] && (
-                      <a
-                        href={urlsVideos[video.id]}
-                        download={`${video.titulo}.mp4`}
-                        style={{
-                          ...buttonStyle,
-                          textDecoration: 'none',
-                          display: 'inline-block'
-                        }}
-                      >
-                        ⬇️ Baixar
-                      </a>
-                    )}
-
-                    <button
-                      style={buttonStyle}
-                      onClick={() => mudarNomeVideo(video)}
-                    >
-                      ✏️ Renomear
-                    </button>
-
-                    <button
-                      style={{ ...buttonStyle, background: '#b83d55' }}
-                      onClick={() => apagarVideo(video.id)}
-                    >
-                      🗑️ Excluir
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </>
-          )}
-        </section>
-      )}
-    </main>
-  );
-}
+              <p>Também tentamos guardar uma có
