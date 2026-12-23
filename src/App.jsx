@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect } from 'react';
 import { Player } from '@remotion/player';
 import CharacterCreator from './CharacterCreator.jsx';
@@ -270,13 +271,9 @@ export default function App() {
       return;
     }
 
-    if (!personagensDaHistoria.length) {
-      setMensagem('Escolha pelo menos um personagem primeiro.');
-      return;
-    }
+    // Não é necessário selecionar personagens para converter o roteiro.
+    // Os personagens podem ser escolhidos depois, antes de exportar o vídeo.
 
-    // Cada parágrafo vira uma cena. Sem parágrafos, dividimos por frases.
-    // A sequência e o conteúdo textual são mantidos.
     let blocos = textoOriginal
       .split(/\n\s*\n+/)
       .map(bloco => bloco.trim())
@@ -309,8 +306,6 @@ export default function App() {
       const blocoSoComFalas = falasIdentificadas.length > 0 &&
         falasIdentificadas.every(Boolean);
 
-      // Se houver narração e falas misturadas no mesmo parágrafo,
-      // mantemos o parágrafo inteiro na descrição para não trocar a ordem.
       const descricao = blocoSoComFalas ? '' : bloco;
       const dialogo = blocoSoComFalas
         ? falasIdentificadas.map(fala => fala[2].trim()).join('\n')
