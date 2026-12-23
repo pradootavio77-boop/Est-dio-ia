@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from 'react';
 import { Player } from '@remotion/player';
 import CharacterCreator from './CharacterCreator.jsx';
@@ -87,6 +86,7 @@ export default function App() {
 
   const [titulo, setTitulo] = useState('Minha primeira aventura');
   const [ideia, setIdeia] = useState('');
+  const [roteiroProprio, setRoteiroProprio] = useState('');
   const [genero, setGenero] = useState('Aventura');
   const [quantidadeCenas, setQuantidadeCenas] = useState(5);
   const [fundo, setFundo] = useState('#101a35');
@@ -259,6 +259,90 @@ export default function App() {
 
     setMensagem(
       `História criada com ${historia.scenes.length} cenas e ${personagensDaHistoria.length} personagem(ns)!`
+    );
+  }
+
+  function criarHistoriaDoRoteiro() {
+    const textoOriginal = String(roteiroProprio || '').trim();
+
+    if (!textoOriginal) {
+      setMensagem('Cole seu roteiro no campo indicado antes de continuar.');
+      return;
+    }
+
+    if (!personagensDaHistoria.length) {
+      setMensagem('Escolha pelo menos um personagem primeiro.');
+      return;
+    }
+
+    // Cada parágrafo vira uma cena. Sem parágrafos, dividimos por frases.
+    // A sequência e o conteúdo textual são mantidos.
+    let blocos = textoOriginal
+      .split(/\n\s*\n+/)
+      .map(bloco => bloco.trim())
+      .filter(Boolean);
+
+    if (blocos.length <= 1) {
+      const frases = textoOriginal.match(/[^.!?]+[.!?]+(?:["'”’)]*)|[^.!?]+$/g) || [textoOriginal];
+      blocos = [];
+      let blocoAtual = '';
+
+      for (const frase of frases) {
+        const proximo = blocoAtual ? blocoAtual + ' ' + frase.trim() : frase.trim();
+
+        if (proximo.length > 480 && blocoAtual) {
+          blocos.push(blocoAtual.trim());
+          blocoAtual = frase.trim();
+        } else {
+          blocoAtual = proximo;
+        }
+      }
+
+      if (blocoAtual.trim()) blocos.push(blocoAtual.trim());
+    }
+
+    const novasCenas = blocos.map((bloco, indice) => {
+      const linhas = bloco.split(/\n+/).map(linha => linha.trim()).filter(Boolean);
+      const falasIdentificadas = linhas.map(linha =>
+        linha.match(/^([^:\n]{1,50}):\s*(.+)$/)
+      );
+      const blocoSoComFalas = falasIdentificadas.length > 0 &&
+        falasIdentificadas.every(Boolean);
+
+      // Se houver narração e falas misturadas no mesmo parágrafo,
+      // mantemos o parágrafo inteiro na descrição para não trocar a ordem.
+      const descricao = blocoSoComFalas ? '' : bloco;
+      const dialogo = blocoSoComFalas
+        ? falasIdentificadas.map(fala => fala[2].trim()).join('\n')
+        : '';
+
+      return {
+        id: 'roteiro-scene-' + (indice + 1),
+        name: 'Cena ' + (indice + 1),
+        description: descricao,
+        dialogue: dialogo,
+        action: dialogo ? 'conversar' : 'parado',
+        background: ['#172554', '#312e81', '#164e63', '#713f12', '#4338ca'][indice % 5]
+      };
+    });
+
+    if (!novasCenas.length) {
+      setMensagem('Não encontrei texto suficiente para montar as cenas.');
+      return;
+    }
+
+    const duracoesIniciais = novasCenas.map(() => DURACAO_MINIMA_CENA);
+
+    setTitulo(titulo.trim() || 'Meu roteiro');
+    setCenas(novasCenas);
+    setSceneDurations(duracoesIniciais);
+    setDuracao(duracoesIniciais.reduce((a, b) => a + b, 0));
+    setAudioClips([]);
+    setVideoUrl('');
+    setAba('projeto');
+
+    setMensagem(
+      'Roteiro convertido em ' + novasCenas.length + ' cenas. O texto e a ordem foram preservados.'
     );
   }
 
@@ -575,6 +659,34 @@ export default function App() {
             style={inputStyle}
           />
 
+          <div style={{
+            background: '#18223b',
+            border: '1px solid #394565',
+            borderRadius: 12,
+            padding: 16,
+            margin: '18px 0'
+          }}>
+            <h3>📝 Ou use seu próprio roteiro</h3>
+            <p style={{ color: '#c5cde0' }}>
+              Cole seu roteiro completo. Separe as cenas com uma linha em branco.
+              Para identificar falas, use o formato Nome: fala. A sequência do
+              texto será mantida ao montar as cenas.
+            </p>
+            <textarea
+              value={roteiroProprio}
+              onChange={e => setRoteiroProprio(e.target.value)}
+              placeholder={'Cena de abertura...\n\nPersonagem: Esta é minha fala.\n\nA próxima parte da história...'}
+              rows={8}
+              style={inputStyle}
+            />
+            <button
+              style={{ ...buttonStyle, display: 'block', width: '100%', background: '#168b73' }}
+              onClick={criarHistoriaDoRoteiro}
+            >
+              📝 Transformar meu roteiro em cenas
+            </button>
+          </div>
+
           <label>Gênero</label>
           <select value={genero} onChange={e => setGenero(e.target.value)} style={inputStyle}>
             {['Aventura', 'Comédia', 'Fantasia', 'Drama', 'Terror', 'Romance'].map(x =>
@@ -688,7 +800,6 @@ export default function App() {
                   : audioClips.length
                     ? '🔄 Gerar narração novamente'
                     : '🎙️ Gerar narração das cenas'}
-                
               </button>
 
               {audioClips.length > 0 && (
