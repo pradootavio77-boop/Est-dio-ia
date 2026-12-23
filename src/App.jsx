@@ -431,8 +431,10 @@ export default function App() {
     } finally {
       setGerandoAudio(false);
     }
-  }   async function gerarVideo() {
-    if (!cenas.length) {
+  }
+
+  async function gerarVideo() {
+        if (!cenas.length) {
       setMensagem('Crie uma história primeiro.');
       return;
     }
@@ -511,6 +513,7 @@ export default function App() {
 
         setVideoUrl(urlLocal);
         await salvarVideoNaBiblioteca(urlLocal);
+        setGerando(false);
         return;
       }
 
@@ -541,7 +544,7 @@ export default function App() {
         body: JSON.stringify({
           title: titulo,
           background: fundo,
-          durationInSeconds: duracao,
+          durationInSeconds: duracaoCalculada,
           characters: personagensDaHistoria,
           scenes: cenas,
           sceneDurations,
