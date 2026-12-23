@@ -4,7 +4,8 @@ import {
   useCurrentFrame,
   useVideoConfig,
   interpolate,
-  Easing
+  Easing,
+  Img
 } from 'remotion';
 import { Audio } from '@remotion/media';
 
@@ -193,8 +194,6 @@ export default function VideoComposition({
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
-  // Cada cena pode ter uma duração diferente.
-  // Se ainda não recebermos durações, usamos 5 segundos como padrão.
   const durations = scenes.map((_, index) =>
     Math.max(1, Math.round(
       (Number(sceneDurations[index]) || 5) * fps
@@ -241,9 +240,7 @@ export default function VideoComposition({
         ? 'andar'
         : talking
           ? 'conversar'
-          : 'parado');
-
-  const fadeIn = interpolate(
+          : 'parado');  const fadeIn = interpolate(
     sceneFrame,
     [0, 12],
     [0, 1],
@@ -293,6 +290,23 @@ export default function VideoComposition({
           linear-gradient(135deg, ${activeScene?.background || background}, #080d1c)
         `
       }} />
+
+      {/* Imagem escolhida para esta cena */}
+      {activeScene?.imageData && (
+        <AbsoluteFill>
+          <Img
+            src={activeScene.imageData}
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover'
+            }}
+          />
+          <AbsoluteFill style={{
+            background: 'rgba(0,0,0,.22)'
+          }} />
+        </AbsoluteFill>
+      )}
 
       <AbsoluteFill style={{
         opacity: .15,
