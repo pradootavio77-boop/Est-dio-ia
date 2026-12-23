@@ -14,6 +14,7 @@ import {
 const FPS = 30;
 const DURACAO_MINIMA_CENA = 5;
 const LIMITE_TEXTO_AUDIO = 900;
+const VOICE_API_URL = (import.meta.env.VITE_VOICE_API_URL || '').replace(/\/$/, '');
 
 function dividirTexto(texto, limite = LIMITE_TEXTO_AUDIO) {
   const palavras = String(texto || '').trim().split(/\s+/);
@@ -357,6 +358,11 @@ export default function App() {
       return;
     }
 
+    if (!VOICE_API_URL) {
+      setMensagem('Endereço do servidor de narração não configurado na Vercel.');
+      return;
+    }
+
     setGerandoAudio(true);
     setAudioClips([]);
     setMensagem('Preparando a narração completa...');
@@ -378,7 +384,7 @@ export default function App() {
             `Gerando voz da cena ${item.indice + 1}, trecho ${parteIndex + 1} de ${partes.length}...`
           );
 
-          const resposta = await fetch('/api/voz', {
+          const resposta = await fetch(`${VOICE_API_URL}/api/voz`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ texto: partes[parteIndex], voz })
@@ -392,7 +398,7 @@ export default function App() {
             );
           }
 
-          const src = `${window.location.origin}${dados.audioUrl}`;
+          const src = new URL(dados.audioUrl, `${VOICE_API_URL}/`).href;
           const duracaoAudio = await medirDuracaoAudio(src);
           const framesAudio = Math.max(1, Math.ceil(duracaoAudio * FPS));
 
@@ -431,10 +437,8 @@ export default function App() {
     } finally {
       setGerandoAudio(false);
     }
-  }
-
-  async function gerarVideo() {
-        if (!cenas.length) {
+  }   async function gerarVideo() {
+    if (!cenas.length) {
       setMensagem('Crie uma história primeiro.');
       return;
     }
@@ -597,7 +601,9 @@ export default function App() {
     color: 'white',
     fontWeight: 'bold',
     cursor: 'pointer'
-  };  const duracaoPreviaFrames = Math.max(
+  };
+
+  const duracaoPreviaFrames = Math.max(
     FPS,
     Math.ceil(
       (sceneDurations.length
