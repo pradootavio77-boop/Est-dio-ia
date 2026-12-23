@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Player } from '@remotion/player';
 import { renderMediaOnWeb, canRenderMediaOnWeb } from '@remotion/web-renderer';
 import CharacterCreator from './CharacterCreator.jsx';
+import EditorCenas from './EditorCenas.jsx';
 import VideoComposition from './VideoComposition.jsx';
 import { generateStory } from './storyEngine.js';
 import {
@@ -237,6 +238,25 @@ export default function App() {
     personagensSelecionados.includes(p.id)
   );
 
+  function atualizarCenasEditadas(novasCenas) {
+    setCenas(novasCenas);
+    setAudioClips([]);
+    setVideoUrl('');
+    setMensagem('Cenas atualizadas. Gere novamente a narração para aplicar as mudanças.');
+  }
+
+  function atualizarDuracoesEditadas(novasDuracoes) {
+    setSceneDurations(novasDuracoes);
+    setDuracao(
+      novasDuracoes.reduce(
+        (total, valor) => total + (Number(valor) || 0),
+        0
+      )
+    );
+    setAudioClips([]);
+    setVideoUrl('');
+  }
+
   function criarHistoria() {
     if (!personagensDaHistoria.length) {
       setMensagem('Escolha pelo menos um personagem primeiro.');
@@ -437,7 +457,9 @@ export default function App() {
     } finally {
       setGerandoAudio(false);
     }
-  }   async function gerarVideo() {
+  }
+
+  async function gerarVideo() {
     if (!cenas.length) {
       setMensagem('Crie uma história primeiro.');
       return;
@@ -557,8 +579,7 @@ export default function App() {
       });
 
       const dados = await resposta.json();
-
-      if (!resposta.ok || !dados.sucesso) {
+            if (!resposta.ok || !dados.sucesso) {
         throw new Error(
           dados.mensagem || 'Erro ao gerar vídeo no servidor.'
         );
@@ -646,6 +667,7 @@ export default function App() {
           ['personagens', 'Personagens'],
           ['criar', 'Criar personagem'],
           ['projeto', 'Criar história'],
+          ['editor', '✏️ Editar cenas'],
           ['previa', 'Prévia do vídeo'],
           ['videos', '📁 Meus vídeos']
         ].map(([id, nome]) => (
@@ -750,6 +772,27 @@ export default function App() {
           >
             Adicionar personagem
           </button>
+        </section>
+      )}
+
+      {aba === 'editor' && (
+        <section>
+          {cenas.length === 0 ? (
+            <div style={{ textAlign: 'center' }}>
+              <h2>✏️ Editor de cenas</h2>
+              <p>Crie uma história primeiro para editar suas cenas.</p>
+              <button style={buttonStyle} onClick={() => setAba('projeto')}>
+                Criar história
+              </button>
+            </div>
+          ) : (
+            <EditorCenas
+              cenas={cenas}
+              onChange={atualizarCenasEditadas}
+              sceneDurations={sceneDurations}
+              onDurationsChange={atualizarDuracoesEditadas}
+            />
+          )}
         </section>
       )}
 
