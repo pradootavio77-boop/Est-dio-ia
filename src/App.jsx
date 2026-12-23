@@ -102,6 +102,7 @@ export default function App() {
   const [mensagem, setMensagem] = useState('');
   const [gerando, setGerando] = useState(false);
   const [gerandoAudio, setGerandoAudio] = useState(false);
+  const [gerandoRoteiro, setGerandoRoteiro] = useState(false);
   const [videoUrl, setVideoUrl] = useState('');
 
   const [videosSalvos, setVideosSalvos] = useState([]);
@@ -284,7 +285,7 @@ export default function App() {
     );
   }
 
-  function criarHistoriaDoRoteiro() {
+  async function criarHistoriaDoRoteiro() {
     const textoOriginal = String(roteiroProprio || '').trim();
 
     if (!textoOriginal) {
@@ -292,71 +293,111 @@ export default function App() {
       return;
     }
 
-    let blocos = textoOriginal
-      .split(/\n\s*\n+/)
-      .map(bloco => bloco.trim())
-      .filter(Boolean);
-
-    if (blocos.length <= 1) {
-      const frases = textoOriginal.match(/[^.!?]+[.!?]+(?:["'”’)]*)|[^.!?]+$/g) || [textoOriginal];
-      blocos = [];
-      let blocoAtual = '';
-
-      for (const frase of frases) {
-        const proximo = blocoAtual ? blocoAtual + ' ' + frase.trim() : frase.trim();
-
-        if (proximo.length > 480 && blocoAtual) {
-          blocos.push(blocoAtual.trim());
-          blocoAtual = frase.trim();
-        } else {
-          blocoAtual = proximo;
-        }
-      }
-
-      if (blocoAtual.trim()) blocos.push(blocoAtual.trim());
-    }
-
-    const novasCenas = blocos.map((bloco, indice) => {
-      const linhas = bloco.split(/\n+/).map(linha => linha.trim()).filter(Boolean);
-      const falasIdentificadas = linhas.map(linha =>
-        linha.match(/^([^:\n]{1,50}):\s*(.+)$/)
-      );
-      const blocoSoComFalas = falasIdentificadas.length > 0 &&
-        falasIdentificadas.every(Boolean);
-
-      const descricao = blocoSoComFalas ? '' : bloco;
-      const dialogo = blocoSoComFalas
-        ? falasIdentificadas.map(fala => fala[2].trim()).join('\n')
-        : '';
-
-      return {
-        id: 'roteiro-scene-' + (indice + 1),
-        name: 'Cena ' + (indice + 1),
-        description: descricao,
-        dialogue: dialogo,
-        action: dialogo ? 'conversar' : 'parado',
-        background: ['#172554', '#312e81', '#164e63', '#713f12', '#4338ca'][indice % 5]
-      };
-    });
-
-    if (!novasCenas.length) {
-      setMensagem('Não encontrei texto suficiente para montar as cenas.');
+    if (!VOICE_API_URL) {
+      setMensagem('Endereço do servidor não configurado na Vercel.');
       return;
     }
 
-    const duracoesIniciais = novasCenas.map(() => DURACAO_MINIMA_CENA);
+    if (gerandoRoteiro) return;
 
-    setTitulo(titulo.trim() || 'Meu roteiro');
-    setCenas(novasCenas);
-    setSceneDurations(duracoesIniciais);
-    setDuracao(duracoesIniciais.reduce((a, b) => a + b, 0));
-    setAudioClips([]);
-    setVideoUrl('');
-    setAba('projeto');
+    setGerandoRoteiro(true);
+    setMensagem('🤖 A IA está lendo seu roteiro e organizando as cenas...');
 
-    setMensagem(
-      'Roteiro convertido em ' + novasCenas.length + ' cenas. O texto e a ordem foram preservados.'
-    );
+    try {
+      const resposta = await fetch(`${VOICE_API_URL}/api/organizar-roteiro`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          roteiro: textoOriginal,
+          genero,
+          personagens: personagensDaHistoria,
+          quantidadeCenas
+        })
+      });
+
+      let dados;
+
+      try {
+        dados = await resposta.json();
+      } catch {
+        throw new Error('O servidor respondeu em um formato inesperado.');
+      }
+
+      if (!resposta.ok || dados.sucesso === false) {
+        throw new Error(
+          dados.mensagem ||
+          dados.erro ||
+          'Não consegui organizar o roteiro com a IA.'
+        );
+      }
+
+      const cenasRecebidas = Array.isArray(dados.scenes)
+        ? dados.scenes
+        : Array.isArray(dados.cenas)
+          ? dados.cenas
+          : [];
+
+      if (!cenasRecebidas.length) {
+        throw new Error('A IA não retornou nenhuma cena. Tente novamente.');
+      }
+
+      const novasCenas = cenasRecebidas.map((cena, indice) => ({
+        id: cena.id || `gemini-scene-${Date.now()}-${indice}`,
+        name: cena.name || cena.nome || `Cena ${indice + 1}`,
+        description:
+          cena.description ||
+          cena.descricao ||
+          cena.visual ||
+          cena.visualDescription ||
+          '',
+        dialogue:
+          cena.dialogue ||
+          cena.dialogo ||
+          cena.fala ||
+          '',
+        action: cena.action || cena.acao || 'parado',
+        background:
+          cena.background ||
+          cena.fundo ||
+          ['#172554', '#312e81', '#164e63', '#713f12', '#4338ca'][indice % 5]
+      }));
+
+      const duracoesIniciais = novasCenas.map((cena, indice) => {
+        const valor = Number(
+          cenasRecebidas[indice].duration ||
+          cenasRecebidas[indice].duracao ||
+          DURACAO_MINIMA_CENA
+        );
+
+        return Number.isFinite(valor) && valor > 0
+          ? Math.max(DURACAO_MINIMA_CENA, valor)
+          : DURACAO_MINIMA_CENA;
+      });
+
+      const novoTitulo = dados.title || dados.titulo || titulo.trim() || 'Meu roteiro';
+      const duracaoTotal = duracoesIniciais.reduce((a, b) => a + b, 0);
+
+      setTitulo(novoTitulo);
+      setCenas(novasCenas);
+      setSceneDurations(duracoesIniciais);
+      setDuracao(duracaoTotal);
+      setAudioClips([]);
+      setVideoUrl('');
+      setAba('projeto');
+
+      setMensagem(
+        `✨ Gemini organizou seu roteiro em ${novasCenas.length} cenas! Agora você pode revisar e editar.`
+      );
+    } catch (erro) {
+      console.error('Erro ao organizar roteiro com Gemini:', erro);
+      setMensagem(
+        `Não consegui organizar o roteiro: ${erro.message || 'erro de conexão com o servidor.'}`
+      );
+    } finally {
+      setGerandoRoteiro(false);
+    }
   }
 
   async function gerarNarracao() {
@@ -457,9 +498,7 @@ export default function App() {
     } finally {
       setGerandoAudio(false);
     }
-  }
-
-  async function gerarVideo() {
+      async function gerarVideo() {
     if (!cenas.length) {
       setMensagem('Crie uma história primeiro.');
       return;
@@ -579,7 +618,8 @@ export default function App() {
       });
 
       const dados = await resposta.json();
-            if (!resposta.ok || !dados.sucesso) {
+
+      if (!resposta.ok || !dados.sucesso) {
         throw new Error(
           dados.mensagem || 'Erro ao gerar vídeo no servidor.'
         );
@@ -818,9 +858,8 @@ export default function App() {
           }}>
             <h3>📝 Ou use seu próprio roteiro</h3>
             <p style={{ color: '#c5cde0' }}>
-              Cole seu roteiro completo. Separe as cenas com uma linha em branco.
-              Para identificar falas, use o formato Nome: fala. A sequência do
-              texto será mantida ao montar as cenas.
+              Cole seu roteiro completo. A IA vai analisar a história e organizar
+              as cenas, os personagens e as falas.
             </p>
 
             <textarea
@@ -836,11 +875,15 @@ export default function App() {
                 ...buttonStyle,
                 display: 'block',
                 width: '100%',
-                background: '#168b73'
+                background: '#168b73',
+                opacity: gerandoRoteiro ? 0.7 : 1
               }}
+              disabled={gerandoRoteiro}
               onClick={criarHistoriaDoRoteiro}
             >
-              📝 Transformar meu roteiro em cenas
+              {gerandoRoteiro
+                ? '🤖 IA organizando seu roteiro...'
+                : '✨ Transformar meu roteiro com IA'}
             </button>
           </div>
 
@@ -1151,3 +1194,4 @@ export default function App() {
     </main>
   );
 }
+  }
