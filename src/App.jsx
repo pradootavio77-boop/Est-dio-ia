@@ -1,6 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { Player } from '@remotion/player';
+import { renderMediaOnWeb, canRenderMediaOnWeb } from '@remotion/web-renderer';
 import CharacterCreator from './CharacterCreator.jsx';
 import VideoComposition from './VideoComposition.jsx';
 import { generateStory } from './storyEngine.js';
