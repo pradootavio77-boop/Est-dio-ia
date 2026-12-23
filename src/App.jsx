@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from 'react';
 import { Player } from '@remotion/player';
 import { renderMediaOnWeb, canRenderMediaOnWeb } from '@remotion/web-renderer';
@@ -272,9 +271,6 @@ export default function App() {
       return;
     }
 
-    // Não é necessário selecionar personagens para converter o roteiro.
-    // Os personagens podem ser escolhidos depois, antes de exportar o vídeo.
-
     let blocos = textoOriginal
       .split(/\n\s*\n+/)
       .map(bloco => bloco.trim())
@@ -435,9 +431,7 @@ export default function App() {
     } finally {
       setGerandoAudio(false);
     }
-  }
-
-  async function gerarVideo() {
+  }   async function gerarVideo() {
     if (!cenas.length) {
       setMensagem('Crie uma história primeiro.');
       return;
@@ -449,8 +443,96 @@ export default function App() {
     }
 
     setGerando(true);
-    setMensagem('Preparando seu vídeo...');
+    setMensagem('Verificando se este aparelho consegue exportar o MP4...');
     setVideoUrl('');
+
+    const inputProps = {
+      title: titulo,
+      background: fundo,
+      characters: personagensDaHistoria,
+      scenes: cenas,
+      sceneDurations,
+      audioClips
+    };
+
+    const duracaoCalculada = sceneDurations.length
+      ? sceneDurations.reduce(
+          (total, valor) => total + Math.max(1, Number(valor) || 5),
+          0
+        )
+      : duracao;
+
+    const durationInFrames = Math.max(
+      1,
+      Math.ceil(Math.max(1, duracaoCalculada) * FPS)
+    );
+
+    try {
+      const compatibilidade = await canRenderMediaOnWeb({
+        container: 'mp4',
+        videoCodec: 'h264',
+        audioCodec: 'aac',
+        width: 1920,
+        height: 1080,
+        videoBitrate: 'high'
+      });
+
+      if (compatibilidade.canRender) {
+        setMensagem(
+          'Exportando MP4 neste aparelho. Mantenha esta página aberta...'
+        );
+
+        const resultado = await renderMediaOnWeb({
+          composition: {
+            id: 'EstudioIA',
+            component: VideoComposition,
+            durationInFrames,
+            fps: FPS,
+            width: 1920,
+            height: 1080
+          },
+          inputProps,
+          container: 'mp4',
+          videoCodec: 'h264',
+          audioCodec: 'aac',
+          videoBitrate: 'high',
+          pageResponsiveness: 'medium',
+          onProgress: ({ progress }) => {
+            setMensagem(
+              'Exportando no aparelho: ' +
+              Math.round(progress * 100) +
+              '%'
+            );
+          }
+        });
+
+        const blob = await resultado.getBlob();
+        const urlLocal = URL.createObjectURL(blob);
+
+        setVideoUrl(urlLocal);
+        await salvarVideoNaBiblioteca(urlLocal);
+        return;
+      }
+
+      const motivo = compatibilidade.issues
+        .filter(item => item.severity === 'error')
+        .map(item => item.message)
+        .join(' ');
+
+      setMensagem(
+        'Este navegador não suporta a exportação local. Tentando o servidor... ' +
+        (motivo || '')
+      );
+    } catch (erroLocal) {
+      console.warn(
+        'Exportação local não disponível; usando servidor:',
+        erroLocal
+      );
+
+      setMensagem(
+        'A exportação local não funcionou neste aparelho. Tentando o servidor...'
+      );
+    }
 
     try {
       const resposta = await fetch('/api/render', {
@@ -470,14 +552,23 @@ export default function App() {
       const dados = await resposta.json();
 
       if (!resposta.ok || !dados.sucesso) {
-        throw new Error(dados.mensagem || 'Erro ao gerar vídeo.');
+        throw new Error(
+          dados.mensagem || 'Erro ao gerar vídeo no servidor.'
+        );
       }
 
-      const urlCompleta = new URL(dados.videoUrl, window.location.origin).href;
+      const urlCompleta = new URL(
+        dados.videoUrl,
+        window.location.origin
+      ).href;
+
       setVideoUrl(urlCompleta);
       await salvarVideoNaBiblioteca(urlCompleta);
-    } catch (erro) {
-      setMensagem(erro.message);
+    } catch (erroServidor) {
+      setMensagem(
+        'Não foi possível exportar neste aparelho nem no servidor: ' +
+        (erroServidor.message || 'erro desconhecido')
+      );
     } finally {
       setGerando(false);
     }
@@ -582,7 +673,10 @@ export default function App() {
         <section style={{ textAlign: 'center' }}>
           <h2>Bem-vindo ao Estúdio IA!</h2>
           <p>Crie personagens, invente histórias e transforme tudo em vídeo.</p>
-          <button style={buttonStyle} onClick={() => setAba('projeto')}>
+          <button
+            style={buttonStyle}
+            onClick={() => setAba('projeto')}
+          >
             Começar uma história
           </button>
         </section>
@@ -614,11 +708,18 @@ export default function App() {
                 <p>{p.description || 'Sem descrição'}</p>
                 <p>Estilo: {p.style || 'Não informado'}</p>
 
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                  <button style={buttonStyle} onClick={() => {
-                    setPersonagemEditando(p);
-                    setAba('criar');
-                  }}>
+                <div style={{
+                  display: 'flex',
+                  gap: 10,
+                  flexWrap: 'wrap'
+                }}>
+                  <button
+                    style={buttonStyle}
+                    onClick={() => {
+                      setPersonagemEditando(p);
+                      setAba('criar');
+                    }}
+                  >
                     ✏️ Editar
                   </button>
 
@@ -633,10 +734,13 @@ export default function App() {
             ))
           )}
 
-          <button style={buttonStyle} onClick={() => {
-            setPersonagemEditando(null);
-            setAba('criar');
-          }}>
+          <button
+            style={buttonStyle}
+            onClick={() => {
+              setPersonagemEditando(null);
+              setAba('criar');
+            }}
+          >
             Adicionar personagem
           </button>
         </section>
@@ -668,6 +772,7 @@ export default function App() {
               Para identificar falas, use o formato Nome: fala. A sequência do
               texto será mantida ao montar as cenas.
             </p>
+
             <textarea
               value={roteiroProprio}
               onChange={e => setRoteiroProprio(e.target.value)}
@@ -675,8 +780,14 @@ export default function App() {
               rows={8}
               style={inputStyle}
             />
+
             <button
-              style={{ ...buttonStyle, display: 'block', width: '100%', background: '#168b73' }}
+              style={{
+                ...buttonStyle,
+                display: 'block',
+                width: '100%',
+                background: '#168b73'
+              }}
               onClick={criarHistoriaDoRoteiro}
             >
               📝 Transformar meu roteiro em cenas
@@ -684,7 +795,11 @@ export default function App() {
           </div>
 
           <label>Gênero</label>
-          <select value={genero} onChange={e => setGenero(e.target.value)} style={inputStyle}>
+          <select
+            value={genero}
+            onChange={e => setGenero(e.target.value)}
+            style={inputStyle}
+          >
             {['Aventura', 'Comédia', 'Fantasia', 'Drama', 'Terror', 'Romance'].map(x =>
               <option key={x}>{x}</option>
             )}
@@ -702,10 +817,18 @@ export default function App() {
           </select>
 
           <label>Título do vídeo</label>
-          <input value={titulo} onChange={e => setTitulo(e.target.value)} style={inputStyle} />
+          <input
+            value={titulo}
+            onChange={e => setTitulo(e.target.value)}
+            style={inputStyle}
+          />
 
           <label>Cor de fundo</label>
-          <input type="color" value={fundo} onChange={e => setFundo(e.target.value)} />
+          <input
+            type="color"
+            value={fundo}
+            onChange={e => setFundo(e.target.value)}
+          />
 
           <h3>🎭 Escolha os personagens da história</h3>
 
@@ -742,7 +865,12 @@ export default function App() {
           <p>Personagens escolhidos: {personagensDaHistoria.length}</p>
 
           <button
-            style={{ ...buttonStyle, display: 'block', width: '100%', marginTop: 20 }}
+            style={{
+              ...buttonStyle,
+              display: 'block',
+              width: '100%',
+              marginTop: 20
+            }}
             onClick={criarHistoria}
           >
             ✨ Criar história e cenas
@@ -776,8 +904,12 @@ export default function App() {
                 style={inputStyle}
                 disabled={gerandoAudio}
               >
-                <option value="pt-BR-FranciscaNeural">Francisca — voz feminina</option>
-                <option value="pt-BR-AntonioNeural">Antonio — voz masculina</option>
+                <option value="pt-BR-FranciscaNeural">
+                  Francisca — voz feminina
+                </option>
+                <option value="pt-BR-AntonioNeural">
+                  Antonio — voz masculina
+                </option>
               </select>
 
               <button
@@ -805,14 +937,22 @@ export default function App() {
               )}
 
               <button
-                style={{ ...buttonStyle, width: '100%', marginTop: 8 }}
+                style={{
+                  ...buttonStyle,
+                  width: '100%',
+                  marginTop: 8
+                }}
                 onClick={() => setAba('previa')}
               >
                 Assistir prévia
               </button>
 
               <button
-                style={{ ...buttonStyle, width: '100%', marginTop: 12 }}
+                style={{
+                  ...buttonStyle,
+                  width: '100%',
+                  marginTop: 12
+                }}
                 disabled={gerando || gerandoAudio}
                 onClick={gerarVideo}
               >
@@ -845,7 +985,13 @@ export default function App() {
           {videoUrl && (
             <div style={{ marginTop: 20 }}>
               <h3>Vídeo pronto!</h3>
-              <video src={videoUrl} controls style={{ width: '100%', borderRadius: 12 }} />
+
+              <video
+                src={videoUrl}
+                controls
+                style={{ width: '100%', borderRadius: 12 }}
+              />
+
               <a
                 href={videoUrl}
                 download
@@ -858,6 +1004,7 @@ export default function App() {
               >
                 ⬇️ Baixar vídeo MP4
               </a>
+
               <p>Também tentamos guardar uma cópia em Meus vídeos.</p>
             </div>
           )}
@@ -878,7 +1025,11 @@ export default function App() {
             }}>
               <h3>Nenhum vídeo salvo ainda</h3>
               <p>Quando você exportar um vídeo, ele aparecerá aqui.</p>
-              <button style={buttonStyle} onClick={() => setAba('projeto')}>
+
+              <button
+                style={buttonStyle}
+                onClick={() => setAba('projeto')}
+              >
                 Criar meu primeiro vídeo
               </button>
             </div>
@@ -894,6 +1045,7 @@ export default function App() {
                   marginBottom: 18
                 }}>
                   <h3>{video.titulo}</h3>
+
                   <p style={{ color: '#aab4d0' }}>
                     Salvo em: {new Date(video.data).toLocaleString('pt-BR')}
                   </p>
@@ -926,7 +1078,10 @@ export default function App() {
                       </a>
                     )}
 
-                    <button style={buttonStyle} onClick={() => mudarNomeVideo(video)}>
+                    <button
+                      style={buttonStyle}
+                      onClick={() => mudarNomeVideo(video)}
+                    >
                       ✏️ Renomear
                     </button>
 
