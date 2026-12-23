@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect } from 'react';
 import { Player } from '@remotion/player';
 import { renderMediaOnWeb, canRenderMediaOnWeb } from '@remotion/web-renderer';
@@ -257,7 +258,9 @@ export default function App() {
     );
     setAudioClips([]);
     setVideoUrl('');
-  }  function criarHistoria() {
+  }
+
+  function criarHistoria() {
     if (!personagensDaHistoria.length) {
       setMensagem('Escolha pelo menos um personagem primeiro.');
       return;
@@ -596,14 +599,13 @@ export default function App() {
       console.warn(
         'Exportação local não disponível; usando servidor:',
         erroLocal
+
       );
 
       setMensagem(
         'A exportação local não funcionou neste aparelho. Tentando o servidor...'
       );
-    }
-
-    try {
+    }    try {
       const resposta = await fetch('/api/render', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -649,83 +651,6 @@ export default function App() {
     padding: 12,
     margin: '10px 0 18px',
     boxSizing: 'border-box',
-    borderRadius: 8,
-    border: '1px solid #394565',
-    background: '#18223b',
-    color: 'white'
-  };
-
-  const buttonStyle = {
-    padding: 13,
-    border: 0,
-    borderRadius: 10,
-    background: '#7547ff',
-    color: 'white',
-    fontWeight: 'bold',
-    cursor: 'pointer'
-  };
-
-  const duracaoPreviaFrames = Math.max(
-    FPS,
-    Math.ceil(
-      (sceneDurations.length
-        ? sceneDurations.reduce((a, b) => a + b, 0)
-        : cenas.length * DURACAO_MINIMA_CENA) * FPS
-    )
-  );
-
-  const propsPrevia = {
-    title: titulo,
-    background: fundo,
-    characters: personagensDaHistoria,
-    scenes: cenas,
-    sceneDurations,
-    audioClips
-  };
-
-  return (
-    <main style={{
-      minHeight: '100vh',
-      background: '#080d1c',
-      color: 'white',
-      fontFamily: 'Arial, sans-serif',
-      padding: 20
-    }}>
-      <header style={{ textAlign: 'center', marginBottom: 25 }}>
-        <h1>🎬 Estúdio IA</h1>
-        <p>Seu estúdio de criação de vídeos</p>
-      </header>
-
-      <nav style={{
-        display: 'flex',
-        flexWrap: 'wrap',
-        gap: 8,
-        justifyContent: 'center',
-        marginBottom: 25
-      }}>
-        {[
-          ['inicio', '🏠 Início'],
-          ['personagens', '👤 Personagens'],
-          ['criar', '✨ Criar história'],
-          ['projeto', '🎬 Projeto'],
-          ['editor', '✂️ Editor de cenas'],
-          ['previa', '▶️ Prévia'],
-          ['videos', '📁 Meus vídeos'],
-          ['conexoes', '🔌 Conexões de IA']
-        ].map(([id, nome]) => (
-          <button
-            key={id}
-            onClick={() => setAba(id)}
-            style={{
-              ...buttonStyle,
-              background: aba === id ? '#7547ff' : '#202c49'
-            }}
-          >
-            {nome}
-          </button>
-        ))}
-      </nav>
-
     borderRadius: 8,
     border: '1px solid #394565',
     background: '#18223b',
@@ -975,6 +900,7 @@ export default function App() {
             style={inputStyle}
           >
             {['Aventura', 'Comédia', 'Fantasia', 'Drama', 'Terror', 'Romance'].map(x =>
+
               <option key={x}>{x}</option>
             )}
           </select>
