@@ -7,6 +7,7 @@ export default function EditorCenas({
   onDurationsChange
 }) {
   const [enviandoImagem, setEnviandoImagem] = useState(null);
+  const [mensagemImagem, setMensagemImagem] = useState({});
 
   const estilo = {
     width: '100%',
@@ -38,41 +39,66 @@ export default function EditorCenas({
     onChange(novasCenas);
   }
 
-  async function prepararImagem(arquivo) {
+  function prepararImagem(arquivo) {
     return new Promise((resolve, reject) => {
+      if (!arquivo) {
+        reject(new Error('Nenhum arquivo foi selecionado.'));
+        return;
+      }
+
       const leitor = new FileReader();
 
       leitor.onload = () => {
         const imagem = new Image();
 
         imagem.onload = () => {
-          const limite = 1280;
-          const proporcao = Math.min(
-            1,
-            limite / Math.max(imagem.width, imagem.height)
-          );
+          try {
+            const limite = 1280;
+            const proporcao = Math.min(
+              1,
+              limite / Math.max(imagem.width, imagem.height)
+            );
 
-          const largura = Math.round(imagem.width * proporcao);
-          const altura = Math.round(imagem.height * proporcao);
+            const largura = Math.max(
+              1,
+              Math.round(imagem.width * proporcao)
+            );
 
-          const canvas = document.createElement('canvas');
-          canvas.width = largura;
-          canvas.height = altura;
+            const altura = Math.max(
+              1,
+              Math.round(imagem.height * proporcao)
+            );
 
-          const contexto = canvas.getContext('2d');
+            const canvas = document.createElement('canvas');
+            canvas.width = largura;
+            canvas.height = altura;
 
-          if (!contexto) {
-            reject(new Error('Não consegui preparar esta imagem.'));
-            return;
+            const contexto = canvas.getContext('2d');
+
+            if (!contexto) {
+              reject(new Error('Não consegui preparar esta imagem.'));
+              return;
+            }
+
+            contexto.drawImage(imagem, 0, 0, largura, altura);
+
+            const resultado = canvas.toDataURL('image/jpeg', 0.78);
+
+            if (!resultado || resultado.length < 100) {
+              reject(new Error('A imagem não pôde ser convertida.'));
+              return;
+            }
+
+            resolve(resultado);
+          } catch (erro) {
+            reject(new Error('Erro ao preparar a imagem.'));
           }
-
-          contexto.drawImage(imagem, 0, 0, largura, altura);
-
-          resolve(canvas.toDataURL('image/jpeg', 0.78));
         };
 
         imagem.onerror = () => {
-          reject(new Error('Não consegui abrir esta imagem.'));
+          reject(new Error(
+            'O celular não conseguiu abrir este formato de imagem. Tente uma foto JPG ou PNG.'
+          ));
         };
 
         imagem.src = leitor.result;
@@ -87,19 +113,24 @@ export default function EditorCenas({
   }
 
   async function escolherImagem(indice, arquivo) {
-    if (!arquivo) return;
-
-    if (!arquivo.type.startsWith('image/')) {
-      alert('Escolha um arquivo de imagem.');
+    if (!arquivo) {
+      setMensagemImagem(atual => ({
+        ...atual,
+        [indice]: 'Nenhum arquivo foi recebido.'
+      }));
       return;
     }
+
+    setMensagemImagem(atual => ({
+      ...atual,
+      [indice]: `Arquivo recebido: ${arquivo.name || 'imagem'}`
+    }));
 
     setEnviandoImagem(indice);
 
     try {
       const imagemPreparada = await prepararImagem(arquivo);
 
-      // Atualiza imagem e origem juntas para não sobrescrever os dados.
       const novasCenas = cenas.map((cena, i) =>
         i === indice
           ? {
@@ -112,8 +143,15 @@ export default function EditorCenas({
 
       onChange(novasCenas);
 
+      setMensagemImagem(atual => ({
+        ...atual,
+        [indice]: 'Imagem adicionada com sucesso!'
+      }));
     } catch (erro) {
-      alert(erro.message || 'Não consegui carregar a imagem.');
+      setMensagemImagem(atual => ({
+        ...atual,
+        [indice]: erro.message || 'Não consegui carregar a imagem.'
+      }));
     } finally {
       setEnviandoImagem(null);
     }
@@ -131,6 +169,11 @@ export default function EditorCenas({
     );
 
     onChange(novasCenas);
+
+    setMensagemImagem(atual => ({
+      ...atual,
+      [indice]: 'Imagem removida.'
+    }));
   }
 
   function moverCena(indice, direcao) {
@@ -248,10 +291,7 @@ export default function EditorCenas({
           }}>
             <h3>🎬 Cena {indice + 1}</h3>
 
-            <div style={{
-              display: 'flex',
-              gap: 6
-            }}>
+            <div style={{ display: 'flex', gap: 6 }}>
               <button
                 style={botao}
                 disabled={indice === 0}
@@ -323,7 +363,9 @@ export default function EditorCenas({
             <option value="andar">Andar</option>
             <option value="correr">Correr</option>
             <option value="comemorar">Comemorar</option>
-          </select>          <label>Cor de fundo da cena</label>
+          </select>
+
+          <label>Cor de fundo da cena</label>
           <input
             type="color"
             value={cena.background || '#172554'}
@@ -336,9 +378,7 @@ export default function EditorCenas({
               height: 45,
               margin: '10px 0 18px'
             }}
-          />
-
-          <div style={{
+          />           <div style={{
             background: '#101a35',
             padding: 14,
             borderRadius: 10,
@@ -383,32 +423,65 @@ export default function EditorCenas({
               </p>
             )}
 
-            <label
-              style={{
-                display: 'block',
-                background: '#7547ff',
-                padding: 14,
-                borderRadius: 8,
+            {mensagemImagem[indice] && (
+              <p style={{
+                color: mensagemImagem[indice].includes('sucesso')
+                  ? '#64e6bb'
+                  : '#ffd166',
+                overflowWrap: 'anywhere'
+              }}>
+                {mensagemImagem[indice]}
+              </p>
+            )}
+            <div style={{
+              position: 'relative',
+              width: '100%',
+              marginTop: 12
+            }}>
+              <div style={{
+                ...botao,
+                width: '100%',
+                boxSizing: 'border-box',
+                padding: 15,
                 textAlign: 'center',
-                fontWeight: 'bold',
-                cursor: 'pointer'
-              }}
-            >
-              {enviandoImagem === indice
-                ? 'Preparando imagem...'
-                : '📱 Escolher imagem da galeria'}
+                background: enviandoImagem === indice
+                  ? '#475569'
+                  : '#7547ff'
+              }}>
+                {enviandoImagem === indice
+                  ? 'Preparando imagem...'
+                  : '📱 Escolher imagem da galeria'}
+              </div>
 
               <input
                 type="file"
                 accept="image/*"
                 disabled={enviandoImagem !== null}
+                aria-label="Escolher imagem da galeria"
                 onChange={e => {
-                  escolherImagem(indice, e.target.files?.[0]);
-                  e.target.value = '';
+                  const arquivo = e.currentTarget.files?.[0];
+
+                  if (arquivo) {
+                    escolherImagem(indice, arquivo);
+                  } else {
+                    setMensagemImagem(atual => ({
+                      ...atual,
+                      [indice]: 'O celular não enviou nenhum arquivo.'
+                    }));
+                  }
+
+                  e.currentTarget.value = '';
                 }}
-                style={{ display: 'none' }}
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  width: '100%',
+                  height: '100%',
+                  opacity: 0,
+                  cursor: 'pointer'
+                }}
               />
-            </label>
+            </div>
           </div>
 
           <label>Duração da cena em segundos</label>
