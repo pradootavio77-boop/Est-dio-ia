@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from 'react';
 import { Player } from '@remotion/player';
 import { renderMediaOnWeb, canRenderMediaOnWeb } from '@remotion/web-renderer';
@@ -298,9 +297,7 @@ export default function App() {
     if (!VOICE_API_URL) {
       setMensagem('Endereço do servidor não configurado na Vercel.');
       return;
-    }
-
-    if (gerandoRoteiro) return;
+    }    if (gerandoRoteiro) return;
 
     setGerandoRoteiro(true);
     setMensagem('🤖 A IA está lendo seu roteiro e organizando as cenas...');
@@ -599,13 +596,14 @@ export default function App() {
       console.warn(
         'Exportação local não disponível; usando servidor:',
         erroLocal
-
-      );
+      );      );
 
       setMensagem(
         'A exportação local não funcionou neste aparelho. Tentando o servidor...'
       );
-    }    try {
+    }
+
+    try {
       const resposta = await fetch('/api/render', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -899,13 +897,19 @@ export default function App() {
             onChange={e => setGenero(e.target.value)}
             style={inputStyle}
           >
-            {['Aventura', 'Comédia', 'Fantasia', 'Drama', 'Terror', 'Romance'].map(x =>
-
+            {[
+              'Aventura',
+              'Fantasia',
+              'Comédia',
+              'Drama',
+              'Ficção científica',
+              'Terror',
+              'Infantil',
+              'Ação'
+            ].map(x => (
               <option key={x}>{x}</option>
-            )}
-          </select>
-
-          <label>Quantidade de cenas</label>
+            ))}
+          </select>          <label>Quantidade de cenas</label>
           <select
             value={quantidadeCenas}
             onChange={e => setQuantidadeCenas(Number(e.target.value))}
