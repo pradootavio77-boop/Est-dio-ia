@@ -99,8 +99,19 @@ export default function EditorCenas({
     try {
       const imagemPreparada = await prepararImagem(arquivo);
 
-      atualizarCena(indice, 'imageData', imagemPreparada);
-      atualizarCena(indice, 'imageSource', 'upload');
+      // Atualiza imagem e origem juntas para não sobrescrever os dados.
+      const novasCenas = cenas.map((cena, i) =>
+        i === indice
+          ? {
+              ...cena,
+              imageData: imagemPreparada,
+              imageSource: 'upload'
+            }
+          : cena
+      );
+
+      onChange(novasCenas);
+
     } catch (erro) {
       alert(erro.message || 'Não consegui carregar a imagem.');
     } finally {
@@ -109,8 +120,17 @@ export default function EditorCenas({
   }
 
   function removerImagem(indice) {
-    atualizarCena(indice, 'imageData', '');
-    atualizarCena(indice, 'imageSource', '');
+    const novasCenas = cenas.map((cena, i) =>
+      i === indice
+        ? {
+            ...cena,
+            imageData: '',
+            imageSource: ''
+          }
+        : cena
+    );
+
+    onChange(novasCenas);
   }
 
   function moverCena(indice, direcao) {
@@ -303,9 +323,7 @@ export default function EditorCenas({
             <option value="andar">Andar</option>
             <option value="correr">Correr</option>
             <option value="comemorar">Comemorar</option>
-          </select>
-
-          <label>Cor de fundo da cena</label>
+          </select>          <label>Cor de fundo da cena</label>
           <input
             type="color"
             value={cena.background || '#172554'}
