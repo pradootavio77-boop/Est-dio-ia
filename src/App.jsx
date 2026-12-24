@@ -5,6 +5,7 @@ import CharacterCreator from './CharacterCreator.jsx';
 import EditorCenas from './EditorCenas.jsx';
 import VideoComposition from './VideoComposition.jsx';
 import AIConnections from './AIConnections.jsx';
+import { supabase } from './supabase.js';
 import { generateStory } from './storyEngine.js';
 import {
   listarVideos,
@@ -93,6 +94,7 @@ export default function App() {
   const [roteiroProprio, setRoteiroProprio] = useState('');
   const [genero, setGenero] = useState('Aventura');
   const [quantidadeCenas, setQuantidadeCenas] = useState(5);
+  const [provedorIA, setProvedorIA] = useState('gemini');
   const [fundo, setFundo] = useState('#101a35');
   const [duracao, setDuracao] = useState(10);
   const [cenas, setCenas] = useState([]);
@@ -284,9 +286,7 @@ export default function App() {
     setMensagem(
       `História criada com ${historia.scenes.length} cenas e ${personagensDaHistoria.length} personagem(ns)!`
     );
-  }
-
-  async function criarHistoriaDoRoteiro() {
+  }  async function criarHistoriaDoRoteiro() {
     const textoOriginal = String(roteiroProprio || '').trim();
 
     if (!textoOriginal) {
@@ -297,22 +297,33 @@ export default function App() {
     if (!VOICE_API_URL) {
       setMensagem('Endereço do servidor não configurado na Vercel.');
       return;
-    }    if (gerandoRoteiro) return;
+    }
+
+    if (gerandoRoteiro) return;
 
     setGerandoRoteiro(true);
     setMensagem('🤖 A IA está lendo seu roteiro e organizando as cenas...');
 
     try {
+      const { data: sessao, error: erroSessao } =
+        await supabase.auth.getSession();
+
+      if (erroSessao || !sessao?.session?.access_token) {
+        throw new Error('Sua sessão expirou. Entre novamente no Estúdio IA.');
+      }
+
       const resposta = await fetch(`${VOICE_API_URL}/api/organizar-roteiro`, {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${sessao.session.access_token}`
         },
         body: JSON.stringify({
           roteiro: textoOriginal,
           genero,
           personagens: personagensDaHistoria,
-          quantidadeCenas
+          quantidadeCenas,
+          provedor: provedorIA
         })
       });
 
@@ -343,7 +354,7 @@ export default function App() {
       }
 
       const novasCenas = cenasRecebidas.map((cena, indice) => ({
-        id: cena.id || `gemini-scene-${Date.now()}-${indice}`,
+        id: cena.id || `ia-scene-${Date.now()}-${indice}`,
         name: cena.name || cena.nome || `Cena ${indice + 1}`,
         description:
           cena.description ||
@@ -375,7 +386,9 @@ export default function App() {
           : DURACAO_MINIMA_CENA;
       });
 
-      const novoTitulo = dados.title || dados.titulo || titulo.trim() || 'Meu roteiro';
+      const novoTitulo =
+        dados.title || dados.titulo || titulo.trim() || 'Meu roteiro';
+
       const duracaoTotal = duracoesIniciais.reduce((a, b) => a + b, 0);
 
       setTitulo(novoTitulo);
@@ -386,11 +399,16 @@ export default function App() {
       setVideoUrl('');
       setAba('projeto');
 
+      const nomeProvedor =
+        dados.provedorUtilizado === 'openrouter'
+          ? 'OpenRouter'
+          : 'Gemini';
+
       setMensagem(
-        `✨ Gemini organizou seu roteiro em ${novasCenas.length} cenas! Agora você pode revisar e editar.`
+        `✨ ${nomeProvedor} organizou seu roteiro em ${novasCenas.length} cenas! Agora você pode revisar e editar.`
       );
     } catch (erro) {
-      console.error('Erro ao organizar roteiro com Gemini:', erro);
+      console.error('Erro ao organizar roteiro:', erro);
       setMensagem(
         `Não consegui organizar o roteiro: ${erro.message || 'erro de conexão com o servidor.'}`
       );
@@ -482,7 +500,10 @@ export default function App() {
         cursorGeral = inicioCena + Math.ceil(duracaoCena * FPS);
       }
 
-      const duracaoTotal = novasDuracoes.reduce((total, valor) => total + valor, 0);
+      const duracaoTotal = novasDuracoes.reduce(
+        (total, valor) => total + valor,
+        0
+      );
 
       setAudioClips(novosAudios);
       setSceneDurations(novasDuracoes);
@@ -497,9 +518,7 @@ export default function App() {
     } finally {
       setGerandoAudio(false);
     }
-  }
-
-  async function gerarVideo() {
+  }  async function gerarVideo() {
     if (!cenas.length) {
       setMensagem('Crie uma história primeiro.');
       return;
@@ -596,7 +615,7 @@ export default function App() {
       console.warn(
         'Exportação local não disponível; usando servidor:',
         erroLocal
-      );      );
+      );
 
       setMensagem(
         'A exportação local não funcionou neste aparelho. Tentando o servidor...'
@@ -851,9 +870,7 @@ export default function App() {
             placeholder="Um menino encontra um dragão mágico..."
             rows={4}
             style={inputStyle}
-          />
-
-          <div style={{
+          />          <div style={{
             background: '#18223b',
             border: '1px solid #394565',
             borderRadius: 12,
@@ -873,6 +890,22 @@ export default function App() {
               rows={8}
               style={inputStyle}
             />
+
+            <label>🤖 Escolha a inteligência artificial</label>
+            <select
+              value={provedorIA}
+              onChange={e => setProvedorIA(e.target.value)}
+              style={inputStyle}
+              disabled={gerandoRoteiro}
+            >
+              <option value="gemini">Gemini</option>
+              <option value="openrouter">OpenRouter</option>
+            </select>
+
+            <p style={{ color: '#aab4d0', fontSize: 13 }}>
+              A escolha é manual. O Estúdio IA não trocará de provedor
+              automaticamente nem fará chamadas adicionais sem sua escolha.
+            </p>
 
             <button
               style={{
@@ -909,7 +942,9 @@ export default function App() {
             ].map(x => (
               <option key={x}>{x}</option>
             ))}
-          </select>          <label>Quantidade de cenas</label>
+          </select>
+
+          <label>Quantidade de cenas</label>
           <select
             value={quantidadeCenas}
             onChange={e => setQuantidadeCenas(Number(e.target.value))}
