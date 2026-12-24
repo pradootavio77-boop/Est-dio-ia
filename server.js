@@ -194,7 +194,8 @@ app.get(
         mensagem: 'Não foi possível consultar suas conexões.'
       });
     }
-  }// SALVAR OU ATUALIZAR CONEXÃO DE IA
+  }
+);// SALVAR OU ATUALIZAR CONEXÃO DE IA
 app.post(
   '/api/ia/conexoes',
   exigirUsuario,
@@ -425,9 +426,7 @@ background deve ser uma cor hexadecimal.
 `;
 
       let textoGerado = '';
-
-      // A CHAMADA AOS PROVEDORES CONTINUA NA PARTE 3
-);      // GEMINI
+            // GEMINI
       if (provedor === 'gemini') {
         const resposta = await fetch(
           'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
@@ -616,8 +615,7 @@ app.get('/api/personagens', (req, res) => {
   res.json({
     personagens: []
   });
-});
-// GERAÇÃO DE VOZ
+});// GERAÇÃO DE VOZ
 app.post('/api/voz', async (req, res) => {
   try {
     const { texto, voz } = req.body || {};
