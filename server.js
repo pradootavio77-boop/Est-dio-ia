@@ -7,6 +7,14 @@ import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 import { EdgeTTS } from 'node-edge-tts';
 import { renderVideo } from './render-service.js';
+import {
+  PROVEDORES_IDS,
+  listarCatalogoPublico,
+  obterProvedor,
+  testarConexaoProvedor,
+  listarModelosOpenRouter,
+  executarTextoComProvedor
+} from './server/aiProviders.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -55,17 +63,8 @@ const supabaseAdmin =
       )
     : null;
 
-// PROVEDORES PERMITIDOS
-const PROVEDORES_IA = [
-  'openai',
-  'anthropic',
-  'gemini',
-  'xai',
-  'deepseek',
-  'mistral',
-  'groq',
-  'openrouter'
-];
+// PROVEDORES PERMITIDOS (FONTE ÚNICA EM server/aiProviders.js)
+const PROVEDORES_IA = PROVEDORES_IDS;
 
 // AUTENTICAÇÃO DO USUÁRIO
 async function exigirUsuario(req, res, next) {
@@ -373,6 +372,106 @@ app.delete(
   }
 );
 
+// CATÁLOGO PÚBLICO DE PROVEDORES E CAPACIDADES REAIS
+app.get('/api/ia/provedores', (req, res) => {
+  res.json({
+    sucesso: true,
+    provedores: listarCatalogoPublico()
+  });
+});
+
+// TESTAR CONEXÃO DE IA SALVA DO CLIENTE (SEM GASTAR GERAÇÃO)
+app.post(
+  '/api/ia/testar-conexao',
+  exigirUsuario,
+  async (req, res) => {
+    try {
+      const { provider } = req.body || {};
+
+      if (!PROVEDORES_IA.includes(provider)) {
+        return res.status(400).json({
+          sucesso: false,
+          mensagem: 'Provedor de IA não permitido.'
+        });
+      }
+
+      const { data: conexao, error: erroConexao } = await supabaseAdmin
+        .from('ai_connections')
+        .select('provider, encrypted_key, encryption_iv, encryption_tag')
+        .eq('user_id', req.usuarioId)
+        .eq('provider', provider)
+        .maybeSingle();
+
+      if (erroConexao) throw erroConexao;
+
+      if (!conexao) {
+        return res.status(404).json({
+          sucesso: false,
+          mensagem: 'Este provedor ainda não está conectado na sua conta.'
+        });
+      }
+
+      const chave = descriptografar(conexao);
+      const resultado = await testarConexaoProvedor({
+        provedor: provider,
+        apiKey: chave
+      });
+
+      return res.json({
+        sucesso: true,
+        ...resultado
+      });
+    } catch (erro) {
+      console.error('Erro ao testar conexão:', erro);
+
+      return res.status(502).json({
+        sucesso: false,
+        mensagem: erro.message || 'Não foi possível validar esta conexão.'
+      });
+    }
+  }
+);
+
+// LISTAR MODELOS DISPONÍVEIS NO OPENROUTER (SEPARADOS EM GRATUITOS E PAGOS)
+app.get(
+  '/api/ia/openrouter/modelos',
+  exigirUsuario,
+  async (req, res) => {
+    try {
+      const { data: conexao, error: erroConexao } = await supabaseAdmin
+        .from('ai_connections')
+        .select('provider, encrypted_key, encryption_iv, encryption_tag')
+        .eq('user_id', req.usuarioId)
+        .eq('provider', 'openrouter')
+        .maybeSingle();
+
+      if (erroConexao) throw erroConexao;
+
+      if (!conexao) {
+        return res.status(400).json({
+          sucesso: false,
+          mensagem: 'Conecte sua conta OpenRouter antes de consultar os modelos.'
+        });
+      }
+
+      const chave = descriptografar(conexao);
+      const resultado = await listarModelosOpenRouter(chave);
+
+      return res.json({
+        sucesso: true,
+        ...resultado
+      });
+    } catch (erro) {
+      console.error('Erro ao listar modelos OpenRouter:', erro);
+
+      return res.status(502).json({
+        sucesso: false,
+        mensagem: erro.message || 'Não foi possível listar os modelos do OpenRouter.'
+      });
+    }
+  }
+);
+
 // GERAR IMAGEM REAL DO PERSONAGEM COM A CHAVE GEMINI DO CLIENTE
 app.post(
   '/api/personagens/gerar-imagem',
@@ -537,24 +636,26 @@ ${descricao.trim()}
   }
 );
 
-// ORGANIZAR ROTEIRO COM GEMINI OU OPENROUTER
+// ORGANIZAR ROTEIRO COM PROVEDOR MODULAR (GEMINI, OPENROUTER, CLAUDE, ETC.)
 app.post(
   '/api/organizar-roteiro',
   exigirUsuario,
-    async (req, res) => {
+  async (req, res) => {
     try {
       const {
         roteiro,
         genero = 'Aventura',
         personagens = [],
         quantidadeCenas = 5,
-        provedor = 'gemini'
+        provedor = 'gemini',
+        modelo = ''
       } = req.body || {};
 
-      if (!['gemini', 'openrouter'].includes(provedor)) {
+      const infoProvedor = obterProvedor(provedor);
+      if (!infoProvedor || !infoProvedor.capacidades.texto) {
         return res.status(400).json({
           sucesso: false,
-          mensagem: 'Escolha Gemini ou OpenRouter.'
+          mensagem: 'Escolha um provedor de IA de texto válido.'
         });
       }
 
@@ -593,9 +694,7 @@ app.post(
         return res.status(400).json({
           sucesso: false,
           mensagem:
-            `Conecte sua conta do ${
-              provedor === 'gemini' ? 'Gemini' : 'OpenRouter'
-            } na Central de conexões antes de continuar.`
+            `Conecte sua conta do ${infoProvedor.nome} na Central de conexões antes de continuar.`
         });
       }
 
@@ -666,90 +765,15 @@ correr ou comemorar.
 background deve ser uma cor hexadecimal.
 `;
 
-      let textoGerado = '';
+      const resultadoIA = await executarTextoComProvedor({
+        provedor,
+        apiKey: chave,
+        modelo,
+        instrucao,
+        formatoJson: true
+      });
 
-      // GEMINI
-      if (provedor === 'gemini') {
-        const resposta = await fetch(
-          'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-goog-api-key': chave
-            },
-            body: JSON.stringify({
-              contents: [
-                {
-                  parts: [
-                    { text: instrucao }
-                  ]
-                }
-              ],
-              generationConfig: {
-                responseMimeType: 'application/json'
-              }
-            })
-          }
-        );
-
-        const dados = await resposta.json();
-
-        if (!resposta.ok) {
-          console.error('Erro Gemini:', dados);
-
-          return res.status(502).json({
-            sucesso: false,
-            mensagem:
-              dados.error?.message ||
-              'O Gemini não conseguiu processar o roteiro.'
-          });
-        }
-
-        textoGerado = dados.candidates?.[0]?.content?.parts
-          ?.map(parte => parte.text || '')
-          .join('')
-          .trim();      } else {
-        // OPENROUTER
-        const resposta = await fetch(
-          'https://openrouter.ai/api/v1/chat/completions',
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${chave}`
-            },
-            body: JSON.stringify({
-              model: 'openrouter/free',
-              messages: [
-                {
-                  role: 'user',
-                  content: instrucao
-                }
-              ],
-              response_format: {
-                type: 'json_object'
-              }
-            })
-          }
-        );
-
-        const dados = await resposta.json();
-
-        if (!resposta.ok) {
-          console.error('Erro OpenRouter:', dados);
-
-          return res.status(502).json({
-            sucesso: false,
-            mensagem:
-              dados.error?.message ||
-              'O OpenRouter não conseguiu processar o roteiro.'
-          });
-        }
-
-        textoGerado =
-          dados.choices?.[0]?.message?.content?.trim();
-      }
+      const textoGerado = resultadoIA.texto;
 
       if (!textoGerado) {
         throw new Error(
@@ -770,7 +794,7 @@ background deve ser uma cor hexadecimal.
 
       const cenas = historia.scenes.map((cena, indice) => ({
         id: `${provedor}-scene-${Date.now()}-${indice}`,
-                name: String(cena.name || `Cena ${indice + 1}`),
+        name: String(cena.name || `Cena ${indice + 1}`),
         description: String(cena.description || ''),
         dialogue: String(cena.dialogue || ''),
         action: [
@@ -795,10 +819,10 @@ background deve ser uma cor hexadecimal.
       return res.json({
         sucesso: true,
         mensagem:
-          `Roteiro organizado pelo ${
-            provedor === 'gemini' ? 'Gemini' : 'OpenRouter'
-          }!`,
+          `Roteiro organizado pelo ${infoProvedor.nome}!`,
         provedorUtilizado: provedor,
+        modeloUtilizado: resultadoIA.modelo,
+        uso: resultadoIA.uso,
         title: String(historia.title || 'Minha história'),
         scenes: cenas
       });
@@ -806,7 +830,7 @@ background deve ser uma cor hexadecimal.
     } catch (erro) {
       console.error('Erro ao organizar roteiro:', erro);
 
-      return res.status(500).json({
+      return res.status(erro.status || 500).json({
         sucesso: false,
         mensagem:
           erro.message ||
