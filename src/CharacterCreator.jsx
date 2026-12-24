@@ -1,42 +1,20 @@
 import React, { useState } from 'react';
 import { supabase } from './supabase.js';
+import Character3DPreview from './Character3DPreview.jsx';
+import {
+  normalizarPersonagem,
+  montarPaleta,
+  montarPromptConsistencia,
+  criarSnapshotVersao
+} from './characterSchema.js';
 
 const API_URL = (import.meta.env.VITE_VOICE_API_URL || '').replace(/\/$/, '');
 
 const estilos = ['3D', '2D', 'Anime', 'Cartoon'];
 const cabelos = ['Preto', 'Castanho', 'Loiro', 'Ruivo', 'Colorido'];
+const portes = ['Esbelto', 'Médio', 'Forte', 'Infantil'];
 const roupas = ['Casual', 'Social', 'Esportivo', 'Fantasia', 'Futurista'];
 const expressoes = ['Feliz', 'Sério', 'Triste', 'Surpreso'];
-
-const personagemPadrao = {
-  id: '',
-  name: 'Meu personagem',
-  gender: 'Masculino',
-  style: '3D',
-  hair: 'Castanho',
-  skin: '#c68658',
-  eyes: '#3985db',
-  outfit: 'Casual',
-  expression: 'Feliz',
-  description: '',
-  image: ''
-};
-
-const coresCabelo = {
-  Preto: '#17151c',
-  Castanho: '#59351f',
-  Loiro: '#e5bd55',
-  Ruivo: '#b84e27',
-  Colorido: '#9b55df'
-};
-
-const coresRoupa = {
-  Casual: '#3985db',
-  Social: '#263b70',
-  Esportivo: '#22a06b',
-  Fantasia: '#9149d8',
-  Futurista: '#16a6b5'
-};
 
 // REDUZ A IMAGEM PARA FACILITAR O SALVAMENTO
 function comprimirImagem(dataUrl, larguraMaxima = 768) {
@@ -44,10 +22,7 @@ function comprimirImagem(dataUrl, larguraMaxima = 768) {
     const imagem = new Image();
 
     imagem.onload = () => {
-      const proporcao = Math.min(
-        1,
-        larguraMaxima / imagem.width
-      );
+      const proporcao = Math.min(1, larguraMaxima / imagem.width);
 
       const canvas = document.createElement('canvas');
       canvas.width = Math.round(imagem.width * proporcao);
@@ -60,14 +35,7 @@ function comprimirImagem(dataUrl, larguraMaxima = 768) {
         return;
       }
 
-      contexto.drawImage(
-        imagem,
-        0,
-        0,
-        canvas.width,
-        canvas.height
-      );
-
+      contexto.drawImage(imagem, 0, 0, canvas.width, canvas.height);
       resolve(canvas.toDataURL('image/webp', 0.78));
     };
 
@@ -79,18 +47,27 @@ function comprimirImagem(dataUrl, larguraMaxima = 768) {
   });
 }
 
+function dataUrlParaReferencia(dataUrl) {
+  const match = String(dataUrl || '').match(/^data:(image\/(?:png|jpeg|webp));base64,(.+)$/);
+  if (!match) return null;
+  return { mimeType: match[1], data: match[2] };
+}
+
 export default function CharacterCreator({
   onSave,
   initialCharacter = null
 }) {
-  const [personagem, setPersonagem] = useState(() => ({
-    ...personagemPadrao,
-    ...(initialCharacter || {})
-  }));
+  const [personagem, setPersonagem] = useState(() =>
+    normalizarPersonagem(initialCharacter)
+  );
 
   const [showPreview, setShowPreview] = useState(true);
+  const [modoPrevia, setModoPrevia] = useState(
+    initialCharacter?.image ? 'imagem' : initialCharacter?.style === '3D' ? '3d' : 'imagem'
+  );
   const [referencia, setReferencia] = useState(null);
   const [referenciaPreview, setReferenciaPreview] = useState('');
+  const [instrucaoModificacao, setInstrucaoModificacao] = useState('');
   const [gerando, setGerando] = useState(false);
   const [mensagem, setMensagem] = useState('');
   const [imagemAprovada, setImagemAprovada] = useState(
@@ -98,15 +75,14 @@ export default function CharacterCreator({
   );
 
   const atualizar = (campo, valor) => {
-    setPersonagem(atual => ({
-      ...atual,
-      [campo]: valor
-    }));
+    setPersonagem(atual => {
+      const proximo = { ...atual, [campo]: valor };
+      return { ...proximo, palette: montarPaleta(proximo) };
+    });
   };
 
   const lerFotoReferencia = event => {
     const arquivo = event.target.files?.[0];
-
     if (!arquivo) return;
 
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(arquivo.type)) {
@@ -132,11 +108,7 @@ export default function CharacterCreator({
         return;
       }
 
-      setReferencia({
-        data: base64,
-        mimeType: arquivo.type
-      });
-
+      setReferencia({ data: base64, mimeType: arquivo.type });
       setReferenciaPreview(dataUrl);
     };
 
@@ -150,20 +122,27 @@ export default function CharacterCreator({
   const removerReferencia = () => {
     setReferencia(null);
     setReferenciaPreview('');
-  };  // GERAR UMA IMAGEM REAL USANDO A CONTA GEMINI DO CLIENTE
-  const gerarImagem = async () => {
+  };
+
+  // GERAR OU MODIFICAR IMAGEM REAL USANDO A CONTA GEMINI DO CLIENTE
+  const gerarImagem = async ({ usarImagemAtualComoReferencia = false } = {}) => {
     if (!personagem.name.trim()) {
       alert('Digite um nome para o personagem.');
       return;
     }
 
-    if (!personagem.description.trim()) {
+    if (!personagem.description.trim() && !instrucaoModificacao.trim()) {
       alert('Descreva a aparência do personagem antes de gerar.');
       return;
     }
 
     if (!API_URL) {
       alert('Endereço do servidor não configurado (VITE_VOICE_API_URL).');
+      return;
+    }
+
+    if (usarImagemAtualComoReferencia && !instrucaoModificacao.trim()) {
+      alert('Escreva o que deseja modificar mantendo a identidade do personagem.');
       return;
     }
 
@@ -174,7 +153,7 @@ export default function CharacterCreator({
     if (!confirmado) return;
 
     setGerando(true);
-    setMensagem('Preparando a criação do personagem...');
+    setMensagem('Preparando a ficha de consistência do personagem...');
 
     try {
       const { data: sessaoData, error: erroSessao } =
@@ -188,28 +167,14 @@ export default function CharacterCreator({
         throw new Error('Sua sessão expirou. Entre novamente no Estúdio IA.');
       }
 
-      const descricaoCompleta = `
-Nome: ${personagem.name}
-Tipo: ${personagem.gender}
-Estilo visual: ${personagem.style}
-Cabelo: ${personagem.hair}
-Cor da pele: ${personagem.skin}
-Cor dos olhos: ${personagem.eyes}
-Roupa: ${personagem.outfit}
-Expressão: ${personagem.expression}
+      const referenciaFinal = usarImagemAtualComoReferencia
+        ? dataUrlParaReferencia(personagem.image) || referencia
+        : referencia;
 
-Descrição detalhada:
-${personagem.description}
-
-Crie um personagem original e marcante.
-Não faça um boneco genérico.
-Dê identidade própria ao rosto, silhueta, cabelo,
-roupas, materiais, acessórios e detalhes visuais.
-Mostre o personagem de corpo inteiro.
-O resultado deve parecer um personagem de uma animação
-profissional, com acabamento de alta qualidade.
-Mantenha o estilo ${personagem.style}.
-      `.trim();
+      const descricaoCompleta = montarPromptConsistencia(
+        personagem,
+        usarImagemAtualComoReferencia ? instrucaoModificacao : ''
+      );
 
       setMensagem('O Gemini está criando seu personagem...');
 
@@ -223,7 +188,7 @@ Mantenha o estilo ${personagem.style}.
           },
           body: JSON.stringify({
             descricao: descricaoCompleta,
-            imagemReferencia: referencia
+            imagemReferencia: referenciaFinal
           })
         }
       );
@@ -240,31 +205,55 @@ Mantenha o estilo ${personagem.style}.
         `data:${dados.mimeType || 'image/png'};base64,${dados.imagem}`;
 
       setMensagem('Preparando a imagem para a biblioteca...');
-
       const imagemFinal = await comprimirImagem(imagemOriginal);
 
-      atualizar('image', imagemFinal);
-      setImagemAprovada(false);
-      setShowPreview(true);
-      setMensagem('Imagem criada! Confira a prévia e aprove se gostar.');
+      setPersonagem(atual => {
+        const versoesAtuais = Array.isArray(atual.versions) ? atual.versions : [];
+        const snapshot = atual.image
+          ? [criarSnapshotVersao(atual, usarImagemAtualComoReferencia ? 'Antes de modificação IA' : 'Antes de nova imagem IA')]
+          : [];
 
+        return {
+          ...atual,
+          image: imagemFinal,
+          referenceUsed: Boolean(referenciaFinal),
+          revisionInstructions: usarImagemAtualComoReferencia ? instrucaoModificacao.trim() : atual.revisionInstructions,
+          palette: montarPaleta(atual),
+          versions: [...snapshot, ...versoesAtuais].slice(0, 6)
+        };
+      });
+
+      setImagemAprovada(false);
+      setModoPrevia('imagem');
+      setShowPreview(true);
+      setMensagem('Imagem criada! Confira a prévia e aprove antes de salvar.');
     } catch (erro) {
       console.error('Erro ao criar personagem:', erro);
-
-      setMensagem(
-        erro.message || 'Não foi possível criar o personagem.'
-      );
-
-      alert(
-        erro.message || 'Não foi possível criar o personagem.'
-      );
-
+      setMensagem(erro.message || 'Não foi possível criar o personagem.');
+      alert(erro.message || 'Não foi possível criar o personagem.');
     } finally {
       setGerando(false);
     }
   };
 
-  // SALVAR PERSONAGEM NA BIBLIOTECA
+  const restaurarVersao = versao => {
+    if (!window.confirm('Restaurar a imagem e os dados desta versão anterior?')) {
+      return;
+    }
+
+    setPersonagem(atual => ({
+      ...atual,
+      style: versao.style || atual.style,
+      outfit: versao.outfit || atual.outfit,
+      expression: versao.expression || atual.expression,
+      image: versao.image || atual.image,
+      revisionInstructions: versao.revisionInstructions || ''
+    }));
+    setImagemAprovada(Boolean(versao.image));
+    setModoPrevia('imagem');
+    setMensagem('Versão restaurada! Clique em Salvar para confirmar.');
+  };
+
   const salvar = () => {
     if (!personagem.name.trim()) {
       alert('Digite um nome para o personagem.');
@@ -276,10 +265,14 @@ Mantenha o estilo ${personagem.style}.
       return;
     }
 
+    const paleta = montarPaleta(personagem);
     const salvo = {
       ...personagem,
       name: personagem.name.trim(),
-      id: personagem.id || Date.now().toString()
+      id: personagem.id || Date.now().toString(),
+      palette: paleta,
+      identityPrompt: montarPromptConsistencia(personagem),
+      updatedAt: new Date().toISOString()
     };
 
     onSave?.(salvo);
@@ -293,12 +286,11 @@ Mantenha o estilo ${personagem.style}.
 
   const aprovarImagem = () => {
     if (!personagem.image) return;
-
     setImagemAprovada(true);
     setMensagem('Imagem aprovada! Agora você pode salvar o personagem.');
   };
 
-  const roupa = coresRoupa[personagem.outfit] || '#3985db';
+  const paletaAtual = montarPaleta(personagem);
 
   return (
     <div style={pagina}>
@@ -307,27 +299,27 @@ Mantenha o estilo ${personagem.style}.
       </h1>
 
       <p style={{ textAlign: 'center', color: '#aeb9d5' }}>
-        Crie personagens originais com imagens reais geradas por IA.
+        Ficha de identidade persistente, prévia 3D real (Three.js) e imagem gerada por IA.
       </p>
 
       <div style={grade}>
         <section style={painel}>
-          <h2>Personalização</h2>
+          <h2>Identidade e aparência</h2>
 
           <label>Nome do personagem</label>
           <input
             value={personagem.name}
             onChange={e => atualizar('name', e.target.value)}
             style={campo}
-            placeholder="Ex.: Otávio"
+            placeholder="Ex.: Lucas"
           />
 
-          <label>Descrição detalhada da aparência</label>
+          <label>Descrição detalhada</label>
           <textarea
             value={personagem.description}
             onChange={e => atualizar('description', e.target.value)}
-            placeholder="Descreva o rosto, corpo, roupas, personalidade visual, acessórios e detalhes únicos..."
-            style={{ ...campo, minHeight: 130 }}
+            placeholder="Descreva o personagem, história visual, detalhes marcantes..."
+            style={{ ...campo, minHeight: 100 }}
           />
 
           <label>Tipo de personagem</label>
@@ -344,13 +336,39 @@ Mantenha o estilo ${personagem.style}.
           <label>Estilo visual</label>
           <select
             value={personagem.style}
-            onChange={e => atualizar('style', e.target.value)}
+            onChange={e => {
+              atualizar('style', e.target.value);
+              if (e.target.value === '3D' && !personagem.image) {
+                setModoPrevia('3d');
+              }
+            }}
             style={campo}
           >
             {estilos.map(item => (
               <option key={item}>{item}</option>
             ))}
-          </select>          <label>Cabelo</label>
+          </select>
+
+          <label>Porte físico</label>
+          <select
+            value={personagem.bodyType}
+            onChange={e => atualizar('bodyType', e.target.value)}
+            style={campo}
+          >
+            {portes.map(item => (
+              <option key={item}>{item}</option>
+            ))}
+          </select>
+
+          <label>Rosto (traços marcantes)</label>
+          <input
+            value={personagem.face}
+            onChange={e => atualizar('face', e.target.value)}
+            style={campo}
+            placeholder="Ex.: rosto arredondado, sardas leves, sobrancelhas grossas"
+          />
+
+          <label>Cabelo</label>
           <select
             value={personagem.hair}
             onChange={e => atualizar('hair', e.target.value)}
@@ -361,23 +379,45 @@ Mantenha o estilo ${personagem.style}.
             ))}
           </select>
 
-          <label>Cor da pele</label>
+          <label>Detalhe do cabelo</label>
           <input
-            type="color"
-            value={personagem.skin}
-            onChange={e => atualizar('skin', e.target.value)}
+            value={personagem.hairDetail}
+            onChange={e => atualizar('hairDetail', e.target.value)}
             style={campo}
+            placeholder="Ex.: curto cacheado com franja lateral"
           />
 
-          <label>Cor dos olhos</label>
-          <input
-            type="color"
-            value={personagem.eyes}
-            onChange={e => atualizar('eyes', e.target.value)}
-            style={campo}
-          />
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+            <div>
+              <label style={{ fontSize: 13 }}>Pele</label>
+              <input
+                type="color"
+                value={personagem.skin}
+                onChange={e => atualizar('skin', e.target.value)}
+                style={campo}
+              />
+            </div>
+            <div>
+              <label style={{ fontSize: 13 }}>Olhos</label>
+              <input
+                type="color"
+                value={personagem.eyes}
+                onChange={e => atualizar('eyes', e.target.value)}
+                style={campo}
+              />
+            </div>
+            <div>
+              <label style={{ fontSize: 13 }}>Destaque</label>
+              <input
+                type="color"
+                value={personagem.accentColor}
+                onChange={e => atualizar('accentColor', e.target.value)}
+                style={campo}
+              />
+            </div>
+          </div>
 
-          <label>Roupa</label>
+          <label>Categoria de roupa</label>
           <select
             value={personagem.outfit}
             onChange={e => atualizar('outfit', e.target.value)}
@@ -388,7 +428,31 @@ Mantenha o estilo ${personagem.style}.
             ))}
           </select>
 
-          <label>Expressão</label>
+          <label>Detalhes do figurino</label>
+          <input
+            value={personagem.outfitDetail}
+            onChange={e => atualizar('outfitDetail', e.target.value)}
+            style={campo}
+            placeholder="Ex.: jaqueta azul marinho, camiseta branca, tênis escuro"
+          />
+
+          <label>Acessórios</label>
+          <input
+            value={personagem.accessories}
+            onChange={e => atualizar('accessories', e.target.value)}
+            style={campo}
+            placeholder="Ex.: óculos redondos, relógio, mochila"
+          />
+
+          <label>Personalidade</label>
+          <input
+            value={personagem.personality}
+            onChange={e => atualizar('personality', e.target.value)}
+            style={campo}
+            placeholder="Ex.: curioso, corajoso, bem-humorado"
+          />
+
+          <label>Expressão padrão</label>
           <select
             value={personagem.expression}
             onChange={e => atualizar('expression', e.target.value)}
@@ -401,10 +465,8 @@ Mantenha o estilo ${personagem.style}.
 
           <div style={blocoReferencia}>
             <h3>📷 Foto de referência (opcional)</h3>
-
             <p style={textoAjuda}>
-              Envie uma foto para orientar a aparência do personagem.
-              Formatos JPG, PNG ou WEBP, até 2 MB.
+              Envie uma foto para orientar a aparência do personagem. JPG, PNG ou WEBP, até 2 MB.
             </p>
 
             <input
@@ -421,7 +483,6 @@ Mantenha o estilo ${personagem.style}.
                   alt="Foto de referência"
                   style={imagemReferencia}
                 />
-
                 <button
                   type="button"
                   onClick={removerReferencia}
@@ -435,7 +496,7 @@ Mantenha o estilo ${personagem.style}.
 
           <button
             type="button"
-            onClick={gerarImagem}
+            onClick={() => gerarImagem({ usarImagemAtualComoReferencia: false })}
             disabled={gerando}
             style={{
               ...botao,
@@ -443,45 +504,95 @@ Mantenha o estilo ${personagem.style}.
               cursor: gerando ? 'wait' : 'pointer'
             }}
           >
-            {gerando
-              ? '⏳ Criando personagem...'
-              : '✨ Gerar imagem real com Gemini'}
+            {gerando ? '⏳ Criando personagem...' : '✨ Gerar imagem real com Gemini'}
           </button>
 
-          <p style={avisoCusto}>
-            A geração pode consumir créditos ou gerar cobrança
-            na sua conta Gemini. Você confirma antes de cada geração.
-          </p>
-
-          {mensagem && (
-            <p style={mensagemEstilo}>
-              {mensagem}
-            </p>
+          {personagem.image && (
+            <div style={blocoReferencia}>
+              <h3>🔄 Modificar mantendo identidade</h3>
+              <p style={textoAjuda}>
+                Usa a imagem atual como referência para manter rosto, cabelo e proporções.
+              </p>
+              <textarea
+                value={instrucaoModificacao}
+                onChange={e => setInstrucaoModificacao(e.target.value)}
+                placeholder="Ex.: trocar a jaqueta por uma vermelha, manter o mesmo rosto e cabelo..."
+                style={{ ...campo, minHeight: 80 }}
+              />
+              <button
+                type="button"
+                disabled={gerando}
+                onClick={() => gerarImagem({ usarImagemAtualComoReferencia: true })}
+                style={{
+                  ...botao,
+                  marginTop: 4,
+                  background: '#4f46e5',
+                  opacity: gerando ? 0.6 : 1
+                }}
+              >
+                {gerando ? '⏳ Aplicando modificação...' : 'Aplicar modificação com IA'}
+              </button>
+            </div>
           )}
 
-          <button
-            type="button"
-            onClick={salvar}
-            style={botaoSalvar}
-          >
-            💾 {initialCharacter
-              ? 'Salvar alterações'
-              : 'Salvar personagem'}
+          <p style={avisoCusto}>
+            A geração pode consumir créditos ou gerar cobrança na sua conta Gemini.
+            Você confirma antes de cada chamada.
+          </p>
+
+          {mensagem && <p style={mensagemEstilo}>{mensagem}</p>}
+
+          <button type="button" onClick={salvar} style={botaoSalvar}>
+            💾 {initialCharacter ? 'Salvar alterações' : 'Salvar personagem'}
           </button>
         </section>
 
         <section style={previa}>
           <h2>Prévia do personagem</h2>
 
-          <button
-            type="button"
-            onClick={() => setShowPreview(!showPreview)}
-            style={botaoSecundario}
-          >
-            {showPreview ? 'Ocultar prévia' : 'Mostrar prévia'}
-          </button>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={() => {
+                setShowPreview(true);
+                setModoPrevia('imagem');
+              }}
+              style={{
+                ...botaoSecundario,
+                background: showPreview && modoPrevia === 'imagem' ? '#7357ed' : '#26375c'
+              }}
+            >
+              🖼️ Imagem IA
+            </button>
 
-          {showPreview && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowPreview(true);
+                setModoPrevia('3d');
+              }}
+              style={{
+                ...botaoSecundario,
+                background: showPreview && modoPrevia === '3d' ? '#7357ed' : '#26375c'
+              }}
+            >
+              🧊 Prévia 3D (Three.js)
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowPreview(!showPreview)}
+              style={botaoSecundario}
+            >
+              {showPreview ? 'Ocultar' : 'Mostrar'}
+            </button>
+          </div>
+
+          {showPreview && modoPrevia === '3d' && (
+            <Character3DPreview character={personagem} />
+          )}
+
+          {showPreview && modoPrevia === 'imagem' && (
             <>
               {personagem.image ? (
                 <div>
@@ -492,20 +603,11 @@ Mantenha o estilo ${personagem.style}.
                   />
 
                   {imagemAprovada ? (
-                    <p style={aprovado}>
-                      ✓ Imagem aprovada
-                    </p>
+                    <p style={aprovado}>✓ Imagem aprovada</p>
                   ) : (
                     <>
-                      <p style={pendente}>
-                        Confira a imagem antes de salvar.
-                      </p>
-
-                      <button
-                        type="button"
-                        onClick={aprovarImagem}
-                        style={botaoAprovar}
-                      >
+                      <p style={pendente}>Confira a imagem antes de salvar.</p>
+                      <button type="button" onClick={aprovarImagem} style={botaoAprovar}>
                         ✓ Aprovar imagem
                       </button>
                     </>
@@ -514,26 +616,76 @@ Mantenha o estilo ${personagem.style}.
               ) : (
                 <div style={semImagem}>
                   <div style={iconeVazio}>🎨</div>
-                  <h3>Sua criação aparecerá aqui</h3>
+                  <h3>Nenhuma imagem gerada ainda</h3>
                   <p>
-                    Descreva seu personagem e gere uma imagem
-                    para ver o resultado.
+                    Descreva seu personagem e gere uma imagem real com Gemini,
+                    ou use a Prévia 3D acima para validar proporções e paleta.
                   </p>
                 </div>
               )}
-
-              <h2>{personagem.name}</h2>
-              <p>
-                {personagem.style} • {personagem.outfit}
-              </p>
-              <p>{personagem.description}</p>
             </>
+          )}
+
+          <h2 style={{ marginBottom: 4 }}>{personagem.name}</h2>
+          <p style={{ color: '#c3cce2', marginTop: 4 }}>
+            {personagem.style} • {personagem.bodyType} • {personagem.outfit}
+          </p>
+
+          <div style={{ display: 'flex', gap: 6, justifyContent: 'center', margin: '10px 0' }}>
+            {paletaAtual.map((cor, i) => (
+              <span
+                key={`${cor}-${i}`}
+                title={cor}
+                style={{
+                  width: 24,
+                  height: 24,
+                  borderRadius: '50%',
+                  background: cor,
+                  border: '2px solid rgba(255,255,255,0.45)',
+                  display: 'inline-block'
+                }}
+              />
+            ))}
+          </div>
+
+          <p style={{ fontSize: 14, color: '#dbe4f7' }}>{personagem.description}</p>
+
+          {Array.isArray(personagem.versions) && personagem.versions.length > 0 && (
+            <div style={{ ...blocoReferencia, textAlign: 'left' }}>
+              <h3 style={{ marginTop: 0 }}>🕘 Histórico de versões ({personagem.versions.length})</h3>
+              {personagem.versions.map(v => (
+                <div
+                  key={v.versaoId}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '8px 0',
+                    borderBottom: '1px solid #2b3859'
+                  }}
+                >
+                  <div style={{ fontSize: 12, color: '#c3cce2' }}>
+                    <div><strong>{v.motivo}</strong></div>
+                    <div>{new Date(v.criadoEm).toLocaleString('pt-BR')}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => restaurarVersao(v)}
+                    style={{ ...botaoSecundario, margin: 0, padding: '6px 10px', fontSize: 12 }}
+                  >
+                    Restaurar
+                  </button>
+                </div>
+              ))}
+            </div>
           )}
         </section>
       </div>
     </div>
   );
 }
+
 const pagina = {
   background: '#101426',
   color: 'white',
@@ -603,7 +755,7 @@ const botaoAprovar = {
 };
 
 const botaoSecundario = {
-  padding: 12,
+  padding: '10px 14px',
   border: '1px solid #65749b',
   borderRadius: 9,
   background: '#26375c',
@@ -611,7 +763,7 @@ const botaoSecundario = {
   fontWeight: 'bold',
   fontSize: 14,
   cursor: 'pointer',
-  margin: '10px 0'
+  margin: '6px 0'
 };
 
 const blocoReferencia = {
@@ -619,7 +771,7 @@ const blocoReferencia = {
   border: '1px solid #465477',
   borderRadius: 12,
   padding: 14,
-  marginTop: 20
+  marginTop: 18
 };
 
 const textoAjuda = {
@@ -677,11 +829,11 @@ const pendente = {
 };
 
 const semImagem = {
-  padding: '55px 15px',
+  padding: '45px 15px',
   color: '#c3cce2'
 };
 
 const iconeVazio = {
-  fontSize: 65,
+  fontSize: 60,
   marginBottom: 12
 };
