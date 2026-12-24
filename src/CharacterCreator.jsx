@@ -162,6 +162,11 @@ export default function CharacterCreator({
       return;
     }
 
+    if (!API_URL) {
+      alert('Endereço do servidor não configurado (VITE_VOICE_API_URL).');
+      return;
+    }
+
     const confirmado = window.confirm(
       'A geração de imagem usa sua própria conta Gemini e pode gerar cobrança ou consumir seus limites.\n\nNenhuma imagem será gerada sem sua confirmação.\n\nDeseja continuar?'
     );

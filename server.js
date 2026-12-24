@@ -15,7 +15,28 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const OUTPUT_DIR = path.join(__dirname, 'out');
 
-app.use(cors());
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map(item => item.trim())
+  .filter(Boolean);
+
+const REQUIRE_AUTH_MEDIA = process.env.REQUIRE_AUTH_MEDIA === 'true';
+const ARQUIVO_MAX_IDADE_MS = 2 * 60 * 60 * 1000;
+
+app.use(
+  cors(
+    ALLOWED_ORIGINS.length
+      ? {
+          origin(origin, callback) {
+            if (!origin || ALLOWED_ORIGINS.includes(origin)) {
+              return callback(null, true);
+            }
+            return callback(new Error('Origem não autorizada pelo CORS.'));
+          }
+        }
+      : undefined
+  )
+);
 app.use(express.json({ limit: '20mb' }));
 
 // SUPABASE ADMINISTRATIVO
@@ -91,6 +112,61 @@ async function exigirUsuario(req, res, next) {
   }
 }
 
+// AUTENTICAÇÃO OPCIONAL (TRANSICAO) PARA ROTAS DE MÍDIA
+function exigirUsuarioMidia(req, res, next) {
+  if (!REQUIRE_AUTH_MEDIA) {
+    return next();
+  }
+  return exigirUsuario(req, res, next);
+}
+
+// EXTRAIR JSON DE FORMA SEGURA DA RESPOSTA DA IA
+function extrairJsonSeguro(textoBruto) {
+  const limpo = String(textoBruto || '')
+    .trim()
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/\s*```$/, '')
+    .trim();
+
+  try {
+    return JSON.parse(limpo);
+  } catch {
+    const inicio = limpo.indexOf('{');
+    const fim = limpo.lastIndexOf('}');
+
+    if (inicio !== -1 && fim > inicio) {
+      return JSON.parse(limpo.slice(inicio, fim + 1));
+    }
+
+    throw new Error('A inteligência artificial não retornou um JSON válido.');
+  }
+}
+
+// LIMPEZA AUTOMÁTICA DE ARQUIVOS TEMPORÁRIOS ANTIGOS EM out/
+async function limparArquivosAntigos() {
+  try {
+    const entradas = await fs.readdir(OUTPUT_DIR);
+    const agora = Date.now();
+
+    for (const nome of entradas) {
+      if (!nome.endsWith('.mp3') && !nome.endsWith('.mp4')) continue;
+
+      const caminho = path.join(OUTPUT_DIR, nome);
+      try {
+        const info = await fs.stat(caminho);
+        if (info.isFile() && agora - info.mtimeMs > ARQUIVO_MAX_IDADE_MS) {
+          await fs.unlink(caminho);
+        }
+      } catch {
+        // Ignora arquivo removido concorrentemente
+      }
+    }
+  } catch {
+    // Diretório out/ ainda não criado
+  }
+}
+
 // CHAVE MESTRA DE CRIPTOGRAFIA
 function obterChaveMestra() {
   const valor = process.env.AI_ENCRYPTION || '';
@@ -153,13 +229,16 @@ app.get('/api/status', (req, res) => {
   res.json({
     sucesso: true,
     mensagem: 'Servidor do Estúdio IA funcionando!',
+    versao: '2.0.0',
     supabaseConfigurado: Boolean(supabaseAdmin),
     cofreConfigurado: Boolean(
       supabaseAdmin &&
       /^[a-fA-F0-9]{64}$/.test(
         process.env.AI_ENCRYPTION || ''
       )
-    )
+    ),
+    corsRestrito: ALLOWED_ORIGINS.length > 0,
+    authVozRenderAtiva: REQUIRE_AUTH_MEDIA
   });
 });
 
@@ -678,11 +757,7 @@ background deve ser uma cor hexadecimal.
         );
       }
 
-      const textoLimpo = textoGerado
-        .replace(/^```json\s*/i, '')
-        .replace(/\s*```$/, '');
-
-      const historia = JSON.parse(textoLimpo);
+      const historia = extrairJsonSeguro(textoGerado);
 
       if (
         !Array.isArray(historia.scenes) ||
@@ -742,7 +817,7 @@ background deve ser uma cor hexadecimal.
 );
 
 // TESTE DE VOZ
-app.get('/api/testar-voz', async (req, res) => {
+app.get('/api/testar-voz', exigirUsuarioMidia, async (req, res) => {
   try {
     await fs.mkdir(OUTPUT_DIR, { recursive: true });
 
@@ -779,7 +854,7 @@ app.get('/api/personagens', (req, res) => {
 });
 
 // GERAÇÃO DE VOZ
-app.post('/api/voz', async (req, res) => {
+app.post('/api/voz', exigirUsuarioMidia, async (req, res) => {
   try {
     const { texto, voz } = req.body || {};
 
@@ -848,7 +923,7 @@ app.post('/api/voz', async (req, res) => {
     });
   }
 });// GERAÇÃO DE VÍDEO
-app.post('/api/render', async (req, res) => {
+app.post('/api/render', exigirUsuarioMidia, async (req, res) => {
   try {
     const {
       title,
@@ -920,6 +995,10 @@ app.get('*', (req, res) => {
     path.join(__dirname, 'dist', 'index.html')
   );
 });
+
+// LIMPEZA PERIÓDICA DE TEMPORÁRIOS
+limparArquivosAntigos();
+setInterval(limparArquivosAntigos, 30 * 60 * 1000).unref();
 
 // INICIAR SERVIDOR
 app.listen(PORT, '0.0.0.0', () => {

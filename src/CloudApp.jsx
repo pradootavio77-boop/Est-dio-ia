@@ -53,6 +53,10 @@ export default function CloudApp({ userId }) {
           if (erroSalvar) throw erroSalvar;
         }
 
+        const idsConhecidos = new Set(
+          personagens.map(personagem => String(personagem.id))
+        );
+
         const setItemOriginal = Storage.prototype.setItem;
 
         Storage.prototype.setItem = function (chave, valor) {
@@ -64,12 +68,23 @@ export default function CloudApp({ userId }) {
           ) {
             try {
               const lista = JSON.parse(valor || '[]');
+              const listaSegura = Array.isArray(lista) ? lista : [];
+              const idsAtuais = new Set(
+                listaSegura.map(personagem => String(personagem.id))
+              );
 
-              const registros = lista.map(personagem => ({
+              const idsRemovidos = Array.from(idsConhecidos).filter(
+                id => !idsAtuais.has(id)
+              );
+
+              const registros = listaSegura.map(personagem => ({
                 id: String(personagem.id),
                 user_id: userId,
                 dados: personagem
               }));
+
+              idsConhecidos.clear();
+              idsAtuais.forEach(id => idsConhecidos.add(id));
 
               if (registros.length) {
                 supabase
@@ -78,6 +93,20 @@ export default function CloudApp({ userId }) {
                   .then(({ error }) => {
                     if (error) console.error(
                       'Erro ao sincronizar personagens:',
+                      error
+                    );
+                  });
+              }
+
+              if (idsRemovidos.length) {
+                supabase
+                  .from('personagens')
+                  .delete()
+                  .eq('user_id', userId)
+                  .in('id', idsRemovidos)
+                  .then(({ error }) => {
+                    if (error) console.error(
+                      'Erro ao remover personagens na nuvem:',
                       error
                     );
                   });
