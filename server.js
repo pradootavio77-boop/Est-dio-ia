@@ -18,7 +18,7 @@ const OUTPUT_DIR = path.join(__dirname, 'out');
 app.use(cors());
 app.use(express.json({ limit: '20mb' }));
 
-// SUPABASE ADMINISTRATIVO — SOMENTE NO SERVIDOR
+// SUPABASE ADMINISTRATIVO
 const supabaseAdmin =
   process.env.SUPABASE_URL &&
   process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -46,13 +46,13 @@ const PROVEDORES_IA = [
   'openrouter'
 ];
 
-// AUTENTICAÇÃO PELO TOKEN DO SUPABASE
+// AUTENTICAÇÃO DO USUÁRIO
 async function exigirUsuario(req, res, next) {
   try {
     if (!supabaseAdmin) {
       return res.status(503).json({
         sucesso: false,
-        mensagem: 'O servidor ainda não está configurado para conexões.'
+        mensagem: 'Servidor sem configuração do Supabase.'
       });
     }
 
@@ -64,7 +64,7 @@ async function exigirUsuario(req, res, next) {
     if (!token) {
       return res.status(401).json({
         sucesso: false,
-        mensagem: 'Faça login para acessar suas conexões.'
+        mensagem: 'Faça login para continuar.'
       });
     }
 
@@ -91,19 +91,20 @@ async function exigirUsuario(req, res, next) {
   }
 }
 
-// CRIPTOGRAFIA AES-256-GCM
+// CHAVE MESTRA DE CRIPTOGRAFIA
 function obterChaveMestra() {
   const valor = process.env.AI_ENCRYPTION || '';
 
   if (!/^[a-fA-F0-9]{64}$/.test(valor)) {
     throw new Error(
-      'A chave mestra de criptografia não está configurada corretamente.'
+      'A chave de criptografia não está configurada corretamente.'
     );
   }
 
   return Buffer.from(valor, 'hex');
 }
 
+// CRIPTOGRAFAR CHAVES DOS CLIENTES
 function criptografar(valor) {
   const iv = crypto.randomBytes(12);
 
@@ -118,15 +119,14 @@ function criptografar(valor) {
     cipher.final()
   ]);
 
-  const tag = cipher.getAuthTag();
-
   return {
     encrypted_key: criptografado.toString('hex'),
     encryption_iv: iv.toString('hex'),
-    encryption_tag: tag.toString('hex')
+    encryption_tag: cipher.getAuthTag().toString('hex')
   };
 }
 
+// DESCRIPTOGRAFAR CHAVES DOS CLIENTES
 function descriptografar(registro) {
   const decipher = crypto.createDecipheriv(
     'aes-256-gcm',
@@ -153,11 +153,22 @@ app.get('/api/status', (req, res) => {
   res.json({
     sucesso: true,
     mensagem: 'Servidor do Estúdio IA funcionando!',
-    geminiConfigurado: Boolean(process.env.GEMINI_API_KEY),
+    supabaseConfigurado: Boolean(supabaseAdmin),
     cofreConfigurado: Boolean(
       supabaseAdmin &&
       /^[a-fA-F0-9]{64}$/.test(
-        process.env.AI_ENCRYPTION || ''    try {
+        process.env.AI_ENCRYPTION || ''
+      )
+    )
+  });
+});
+
+// LISTAR CONEXÕES DO CLIENTE
+app.get(
+  '/api/ia/conexoes',
+  exigirUsuario,
+  async (req, res) => {
+    try {
       const { data, error } = await supabaseAdmin
         .from('ai_connections')
         .select('provider, updated_at')
@@ -165,7 +176,7 @@ app.get('/api/status', (req, res) => {
 
       if (error) throw error;
 
-      res.json({
+      return res.json({
         sucesso: true,
         conexoes: (data || []).map(item => ({
           provider: item.provider,
@@ -178,15 +189,12 @@ app.get('/api/status', (req, res) => {
     } catch (erro) {
       console.error('Erro ao consultar conexões:', erro);
 
-      res.status(500).json({
+      return res.status(500).json({
         sucesso: false,
         mensagem: 'Não foi possível consultar suas conexões.'
       });
     }
-  }
-);
-
-// SALVAR OU ATUALIZAR UMA CONEXÃO
+  }// SALVAR OU ATUALIZAR CONEXÃO DE IA
 app.post(
   '/api/ia/conexoes',
   exigirUsuario,
@@ -230,7 +238,7 @@ app.post(
 
       if (error) throw error;
 
-      res.json({
+      return res.json({
         sucesso: true,
         mensagem: 'Conexão salva com segurança.',
         provider
@@ -239,7 +247,7 @@ app.post(
     } catch (erro) {
       console.error('Erro ao salvar conexão:', erro);
 
-      res.status(500).json({
+      return res.status(500).json({
         sucesso: false,
         mensagem: 'Não foi possível salvar a conexão.'
       });
@@ -247,7 +255,7 @@ app.post(
   }
 );
 
-// EXCLUIR UMA CONEXÃO DO CLIENTE
+// EXCLUIR CONEXÃO
 app.delete(
   '/api/ia/conexoes/:provider',
   exigirUsuario,
@@ -270,7 +278,7 @@ app.delete(
 
       if (error) throw error;
 
-      res.json({
+      return res.json({
         sucesso: true,
         mensagem: 'Conexão removida.',
         provider
@@ -279,7 +287,7 @@ app.delete(
     } catch (erro) {
       console.error('Erro ao excluir conexão:', erro);
 
-      res.status(500).json({
+      return res.status(500).json({
         sucesso: false,
         mensagem: 'Não foi possível excluir a conexão.'
       });
@@ -287,180 +295,293 @@ app.delete(
   }
 );
 
-// ORGANIZAÇÃO DE ROTEIROS — GEMINI E OPENROUTER
-app.post('/api/organizar-roteiro', exigirUsuario, async (req, res) => {
-  try {
-    const {
-      roteiro, genero = 'Aventura', personagens = [],
-      quantidadeCenas = 5, provedor = 'gemini'
-    } = req.body || {};
+// ORGANIZAR ROTEIRO COM GEMINI OU OPENROUTER
+app.post(
+  '/api/organizar-roteiro',
+  exigirUsuario,
+  async (req, res) => {
+    try {
+      const {
+        roteiro,
+        genero = 'Aventura',
+        personagens = [],
+        quantidadeCenas = 5,
+        provedor = 'gemini'
+      } = req.body || {};
 
-    if (!['gemini', 'openrouter'].includes(provedor)) {
-      return res.status(400).json({ sucesso: false, mensagem: 'Escolha Gemini ou OpenRouter para organizar o roteiro.' });
-    }
-    if (!roteiro || typeof roteiro !== 'string' || !roteiro.trim()) {
-      return res.status(400).json({ sucesso: false, mensagem: 'Envie um roteiro para a inteligência artificial.' });
-    }
-    if (roteiro.length > 30000) {
-      return res.status(400).json({ sucesso: false, mensagem: 'O roteiro deve ter no máximo 30 mil caracteres.' });
-    }
+      if (!['gemini', 'openrouter'].includes(provedor)) {
+        return res.status(400).json({
+          sucesso: false,
+          mensagem: 'Escolha Gemini ou OpenRouter.'
+        });
+      }
 
-    const { data: conexao, error: erroConexao } = await supabaseAdmin
-      .from('ai_connections')
-      .select('provider, encrypted_key, encryption_iv, encryption_tag')
-      .eq('user_id', req.usuarioId)
-      .eq('provider', provedor)
-      .maybeSingle();
+      if (
+        !roteiro ||
+        typeof roteiro !== 'string' ||
+        !roteiro.trim()
+      ) {
+        return res.status(400).json({
+          sucesso: false,
+          mensagem: 'Envie um roteiro para organizar.'
+        });
+      }
 
-    if (erroConexao) throw erroConexao;
-    if (!conexao) {
-      return res.status(400).json({
-        sucesso: false,
-        mensagem: `Conecte sua conta do ${provedor === 'gemini' ? 'Gemini' : 'OpenRouter'} na Central de conexões antes de continuar.`
-      });
-    }
+      if (roteiro.length > 30000) {
+        return res.status(400).json({
+          sucesso: false,
+          mensagem: 'O roteiro deve ter no máximo 30 mil caracteres.'
+        });
+      }
 
-    const chave = descriptografar(conexao);
-    const quantidade = Math.min(20, Math.max(1, Number(quantidadeCenas) || 5));
-    const nomesPersonagens = Array.isArray(personagens)
-      ? personagens.map(p => ({
-          nome: p.name || 'Personagem',
-          descricao: p.description || '',
-          estilo: p.style || ''
-        }))
-      : [];
+      // BUSCAR SOMENTE A CHAVE DO CLIENTE LOGADO
+      const { data: conexao, error: erroConexao } =
+        await supabaseAdmin
+          .from('ai_connections')
+          .select(
+            'provider, encrypted_key, encryption_iv, encryption_tag'
+          )
+          .eq('user_id', req.usuarioId)
+          .eq('provider', provedor)
+          .maybeSingle();
 
-    const instrucao = \`
+      if (erroConexao) throw erroConexao;
+
+      if (!conexao) {
+        return res.status(400).json({
+          sucesso: false,
+          mensagem:
+            `Conecte sua conta do ${
+              provedor === 'gemini' ? 'Gemini' : 'OpenRouter'
+            } na Central de conexões antes de continuar.`
+        });
+      }
+
+      const chave = descriptografar(conexao);
+
+      const quantidade = Math.min(
+        20,
+        Math.max(1, Number(quantidadeCenas) || 5)
+      );
+
+      const nomesPersonagens = Array.isArray(personagens)
+        ? personagens.map(p => ({
+            nome: p.name || 'Personagem',
+            descricao: p.description || '',
+            estilo: p.style || ''
+          }))
+        : [];
+
+      const instrucao = `
 Você é o roteirista profissional do Estúdio IA.
-Transforme o roteiro em cenas cinematográficas, preservando a história original.
+
+Transforme o roteiro em cenas cinematográficas,
+preservando a história original.
+
 REGRAS:
 1. Preserve os acontecimentos e a intenção do roteiro.
 2. Não invente mudanças que contradigam a história.
-3. Organize os acontecimentos em \${quantidade} cenas.
+3. Organize os acontecimentos em ${quantidade} cenas.
 4. Cada cena deve ter descrição visual clara e detalhada.
 5. Identifique corretamente quem fala em cada diálogo.
 6. Não misture falas com descrições visuais.
-7. Distribua os acontecimentos em começo, desenvolvimento e conclusão.
+7. Distribua os acontecimentos em começo,
+   desenvolvimento e conclusão.
 8. Evite repetir descrições e diálogos.
 9. Use os personagens fornecidos quando forem adequados.
 10. Escreva em português brasileiro.
 
-GÊNERO: \${genero}
-PERSONAGENS DISPONÍVEIS:
-\${JSON.stringify(nomesPersonagens)}
-ROTEIRO ORIGINAL:
-\${roteiro}
+GÊNERO:
+${genero}
 
-Responda SOMENTE com JSON válido:
+PERSONAGENS DISPONÍVEIS:
+${JSON.stringify(nomesPersonagens)}
+
+ROTEIRO ORIGINAL:
+${roteiro}
+
+Responda SOMENTE com JSON válido neste formato:
+
 {
   "title": "Título da história",
-  "scenes": [{
-    "name": "Nome da cena",
-    "description": "Descrição visual do que acontece",
-    "dialogue": "Nome do personagem: fala",
-    "action": "conversar",
-    "background": "#172554"
-  }]
+  "scenes": [
+    {
+      "name": "Nome da cena",
+      "description": "Descrição visual do que acontece",
+      "dialogue": "Nome do personagem: fala",
+      "action": "conversar",
+      "background": "#172554"
+    }
+  ]
 }
+
 O campo dialogue pode ficar vazio quando não houver fala.
-action deve ser: parado, conversar, reagir, apontar, andar, correr ou comemorar.
+
+action deve ser:
+parado, conversar, reagir, apontar, andar,
+correr ou comemorar.
+
 background deve ser uma cor hexadecimal.
-\`;
+`;
 
-    let textoGerado = '';
+      let textoGerado = '';
 
-    if (provedor === 'gemini') {
-      const resposta = await fetch(
-        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': chave
-          },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: instrucao }] }],
-            generationConfig: { responseMimeType: 'application/json' }
-          })
+      // A CHAMADA AOS PROVEDORES CONTINUA NA PARTE 3
+);      // GEMINI
+      if (provedor === 'gemini') {
+        const resposta = await fetch(
+          'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': chave
+            },
+            body: JSON.stringify({
+              contents: [
+                {
+                  parts: [
+                    { text: instrucao }
+                  ]
+                }
+              ],
+              generationConfig: {
+                responseMimeType: 'application/json'
+              }
+            })
+          }
+        );
+
+        const dados = await resposta.json();
+
+        if (!resposta.ok) {
+          console.error('Erro Gemini:', dados);
+
+          return res.status(502).json({
+            sucesso: false,
+            mensagem:
+              dados.error?.message ||
+              'O Gemini não conseguiu processar o roteiro.'
+          });
         }
-      );
 
-      const dados = await resposta.json();
+        textoGerado = dados.candidates?.[0]?.content?.parts
+          ?.map(parte => parte.text || '')
+          .join('')
+          .trim();
 
-      if (!resposta.ok) {
-        console.error('Erro Gemini:', dados);
-        return res.status(502).json({
-          sucesso: false,
-          mensagem: dados.error?.message || 'O Gemini não conseguiu processar o roteiro.'
-        });
+      } else {
+        // OPENROUTER
+        const resposta = await fetch(
+          'https://openrouter.ai/api/v1/chat/completions',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${chave}`
+            },
+            body: JSON.stringify({
+              model: 'openrouter/free',
+              messages: [
+                {
+                  role: 'user',
+                  content: instrucao
+                }
+              ],
+              response_format: {
+                type: 'json_object'
+              }
+            })
+          }
+        );
+
+        const dados = await resposta.json();
+
+        if (!resposta.ok) {
+          console.error('Erro OpenRouter:', dados);
+
+          return res.status(502).json({
+            sucesso: false,
+            mensagem:
+              dados.error?.message ||
+              'O OpenRouter não conseguiu processar o roteiro.'
+          });
+        }
+
+        textoGerado =
+          dados.choices?.[0]?.message?.content?.trim();
       }
 
-      textoGerado = dados.candidates?.[0]?.content?.parts
-        ?.map(parte => parte.text || '').join('').trim();
-    } else {
-      const resposta = await fetch(
-        'https://openrouter.ai/api/v1/chat/completions',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: \`Bearer \${chave}\`
-          },
-          body: JSON.stringify({
-            model: 'openrouter/free',
-            messages: [{ role: 'user', content: instrucao }],
-            response_format: { type: 'json_object' }
-          })
-        }
-      );
-
-      const dados = await resposta.json();
-
-      if (!resposta.ok) {
-        console.error('Erro OpenRouter:', dados);
-        return res.status(502).json({
-          sucesso: false,
-          mensagem: dados.error?.message || 'O OpenRouter não conseguiu processar o roteiro.'
-        });
+      if (!textoGerado) {
+        throw new Error(
+          'A inteligência artificial não retornou uma história.'
+        );
       }
 
-      textoGerado = dados.choices?.[0]?.message?.content?.trim();
+      const textoLimpo = textoGerado
+        .replace(/^```json\s*/i, '')
+        .replace(/\s*```$/, '');
+
+      const historia = JSON.parse(textoLimpo);
+
+      if (
+        !Array.isArray(historia.scenes) ||
+        !historia.scenes.length
+      ) {
+        throw new Error(
+          'A inteligência artificial não criou cenas válidas.'
+        );
+      }
+
+      const cenas = historia.scenes.map((cena, indice) => ({
+        id: `${provedor}-scene-${Date.now()}-${indice}`,
+        name: String(cena.name || `Cena ${indice + 1}`),
+        description: String(cena.description || ''),
+        dialogue: String(cena.dialogue || ''),
+        action: [
+          'parado',
+          'conversar',
+          'reagir',
+          'apontar',
+          'andar',
+          'correr',
+          'comemorar'
+        ].includes(cena.action)
+          ? cena.action
+          : 'parado',
+        background: /^#[0-9a-fA-F]{6}$/.test(
+          cena.background || ''
+        )
+          ? cena.background
+          : '#172554',
+        durationInSeconds: 5
+      }));
+
+      return res.json({
+        sucesso: true,
+        mensagem:
+          `Roteiro organizado pelo ${
+            provedor === 'gemini' ? 'Gemini' : 'OpenRouter'
+          }!`,
+        provedorUtilizado: provedor,
+        title: String(historia.title || 'Minha história'),
+        scenes: cenas
+      });
+
+    } catch (erro) {
+      console.error('Erro ao organizar roteiro:', erro);
+
+      return res.status(500).json({
+        sucesso: false,
+        mensagem:
+          erro.message ||
+          'Não foi possível organizar o roteiro.'
+      });
     }
-
-    if (!textoGerado) throw new Error('A inteligência artificial não retornou uma história.');
-    const historia = JSON.parse(
-      textoGerado.replace(/^\`\`\`json\s*/i, '').replace(/\s*\`\`\`$/, '')
-    );
-    if (!Array.isArray(historia.scenes) || !historia.scenes.length) {
-      throw new Error('A inteligência artificial não criou cenas válidas.');
-    }
-
-    const cenas = historia.scenes.map((cena, indice) => ({
-      id: \`\${provedor}-scene-\${Date.now()}-\${indice}\`,
-      name: String(cena.name || \`Cena \${indice + 1}\`),
-      description: String(cena.description || ''),
-      dialogue: String(cena.dialogue || ''),
-      action: ['parado', 'conversar', 'reagir', 'apontar', 'andar', 'correr', 'comemorar'].includes(cena.action)
-        ? cena.action : 'parado',
-      background: /^#[0-9a-fA-F]{6}$/.test(cena.background || '') ? cena.background : '#172554',
-      durationInSeconds: 5
-    }));
-
-    return res.json({
-      sucesso: true,
-      mensagem: \`Roteiro organizado pelo \${provedor === 'gemini' ? 'Gemini' : 'OpenRouter'}!\`,
-      provedorUtilizado: provedor,
-      title: String(historia.title || 'Minha história'),
-      scenes: cenas
-    });
-  } catch (erro) {
-    console.error('Erro ao organizar roteiro:', erro);
-    return res.status(500).json({
-      sucesso: false,
-      mensagem: erro.message || 'Não foi possível organizar o roteiro.'
-    });
   }
-});// TESTE DE VOZ
+);
+
+// TESTE DE VOZ
 app.get('/api/testar-voz', async (req, res) => {
   try {
     await fs.mkdir(OUTPUT_DIR, { recursive: true });
@@ -479,25 +600,33 @@ app.get('/api/testar-voz', async (req, res) => {
       caminhoArquivo
     );
 
-    res.sendFile(caminhoArquivo);
+    return res.sendFile(caminhoArquivo);
 
   } catch (erro) {
     console.error('Erro no teste de voz:', erro);
-    res.status(500).send('Não foi possível gerar a voz.');
+
+    return res.status(500).send(
+      'Não foi possível gerar a voz.'
+    );
   }
 });
 
 // PERSONAGENS
 app.get('/api/personagens', (req, res) => {
-  res.json({ personagens: [] });
+  res.json({
+    personagens: []
+  });
 });
-
 // GERAÇÃO DE VOZ
 app.post('/api/voz', async (req, res) => {
   try {
     const { texto, voz } = req.body || {};
 
-    if (!texto || typeof texto !== 'string' || !texto.trim()) {
+    if (
+      !texto ||
+      typeof texto !== 'string' ||
+      !texto.trim()
+    ) {
       return res.status(400).json({
         sucesso: false,
         mensagem: 'Digite um texto para gerar a voz.'
@@ -525,7 +654,10 @@ app.post('/api/voz', async (req, res) => {
     const nomeArquivo =
       `voz-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp3`;
 
-    const caminhoArquivo = path.join(OUTPUT_DIR, nomeArquivo);
+    const caminhoArquivo = path.join(
+      OUTPUT_DIR,
+      nomeArquivo
+    );
 
     const tts = new EdgeTTS({
       voice: vozEscolhida,
@@ -534,9 +666,12 @@ app.post('/api/voz', async (req, res) => {
       timeout: 60000
     });
 
-    await tts.ttsPromise(texto.trim(), caminhoArquivo);
+    await tts.ttsPromise(
+      texto.trim(),
+      caminhoArquivo
+    );
 
-    res.json({
+    return res.json({
       sucesso: true,
       mensagem: 'Áudio gerado!',
       voz: vozEscolhida,
@@ -546,12 +681,14 @@ app.post('/api/voz', async (req, res) => {
   } catch (erro) {
     console.error('Erro ao gerar voz:', erro);
 
-    res.status(500).json({
+    return res.status(500).json({
       sucesso: false,
       mensagem: 'Não foi possível gerar a voz. Tente novamente.'
     });
   }
-});// GERAÇÃO DE VÍDEO
+});
+
+// GERAÇÃO DE VÍDEO
 app.post('/api/render', async (req, res) => {
   try {
     const {
@@ -573,8 +710,12 @@ app.post('/api/render', async (req, res) => {
       title: title || 'Meu vídeo',
       background: background || '#101a35',
       durationInSeconds: duracao,
-      characters: Array.isArray(characters) ? characters : [],
-      scenes: Array.isArray(scenes) ? scenes : [],
+      characters: Array.isArray(characters)
+        ? characters
+        : [],
+      scenes: Array.isArray(scenes)
+        ? scenes
+        : [],
       sceneDurations: Array.isArray(sceneDurations)
         ? sceneDurations
         : [],
@@ -583,7 +724,7 @@ app.post('/api/render', async (req, res) => {
         : []
     });
 
-    res.json({
+    return res.json({
       sucesso: true,
       mensagem: 'Vídeo criado!',
       videoUrl: `/videos/${resultado.fileName}`
@@ -592,25 +733,38 @@ app.post('/api/render', async (req, res) => {
   } catch (erro) {
     console.error('Erro ao gerar vídeo:', erro);
 
-    res.status(500).json({
+    return res.status(500).json({
       sucesso: false,
-      mensagem: erro.message || 'Não foi possível gerar o vídeo.'
+      mensagem:
+        erro.message ||
+        'Não foi possível gerar o vídeo.'
     });
   }
 });
 
 // ARQUIVOS DE VÍDEO
-app.use('/videos', express.static(OUTPUT_DIR));
+app.use(
+  '/videos',
+  express.static(OUTPUT_DIR)
+);
 
 // ARQUIVOS DO APLICATIVO
-app.use(express.static(path.join(__dirname, 'dist')));
+app.use(
+  express.static(
+    path.join(__dirname, 'dist')
+  )
+);
 
 // ABRIR O APLICATIVO
 app.get('*', (req, res) => {
-  res.sendFile(path.join(__dirname, 'dist', 'index.html'));
+  res.sendFile(
+    path.join(__dirname, 'dist', 'index.html')
+  );
 });
 
 // INICIAR SERVIDOR
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Estúdio IA funcionando na porta ${PORT}`);
+  console.log(
+    `Estúdio IA funcionando na porta ${PORT}`
+  );
 });
