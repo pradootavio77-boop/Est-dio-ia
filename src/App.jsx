@@ -843,11 +843,54 @@ export default function App() {
                 background: '#18223b',
                 padding: 15,
                 borderRadius: 12,
-                marginBottom: 12
+                marginBottom: 12,
+                display: 'flex',
+                gap: 14,
+                alignItems: 'flex-start',
+                flexWrap: 'wrap'
               }}>
-                <h3>{p.name || 'Personagem sem nome'}</h3>
-                <p>{p.description || 'Sem descrição'}</p>
-                <p>Estilo: {p.style || 'Não informado'}</p>
+                {p.image && (
+                  <img
+                    src={p.image}
+                    alt={p.name || 'Personagem'}
+                    style={{
+                      width: 96,
+                      height: 128,
+                      objectFit: 'contain',
+                      borderRadius: 10,
+                      background: '#101426',
+                      flexShrink: 0
+                    }}
+                  />
+                )}
+                <div style={{ flex: 1, minWidth: 200 }}>
+                  <h3 style={{ marginTop: 0 }}>{p.name || 'Personagem sem nome'}</h3>
+                  <p>{p.description || 'Sem descrição'}</p>
+                  <p style={{ fontSize: 13, color: '#b8c4df' }}>
+                    Estilo: {p.style || 'Não informado'}
+                    {p.bodyType ? ` • Porte: ${p.bodyType}` : ''}
+                    {p.outfit ? ` • Roupa: ${p.outfit}` : ''}
+                    {Array.isArray(p.versions) && p.versions.length > 0
+                      ? ` • ${p.versions.length} versão(ões)`
+                      : ''}
+                  </p>
+                  {Array.isArray(p.palette) && p.palette.length > 0 && (
+                    <div style={{ display: 'flex', gap: 5, marginBottom: 10 }}>
+                      {p.palette.map((cor, idx) => (
+                        <span
+                          key={`${cor}-${idx}`}
+                          title={cor}
+                          style={{
+                            width: 16,
+                            height: 16,
+                            borderRadius: '50%',
+                            background: cor,
+                            border: '1px solid rgba(255,255,255,0.4)'
+                          }}
+                        />
+                      ))}
+                    </div>
+                  )}
 
                 <div style={{
                   display: 'flex',
@@ -870,6 +913,7 @@ export default function App() {
                   >
                     🗑️ Excluir
                   </button>
+                </div>
                 </div>
               </article>
             ))
