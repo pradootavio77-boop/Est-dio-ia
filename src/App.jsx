@@ -301,6 +301,24 @@ export default function App() {
 
     if (gerandoRoteiro) return;
 
+    const provedoresComOpcaoGratuita = ['gemini', 'openrouter', 'groq'];
+    const modeloEscolhido =
+      provedorIA === 'openrouter'
+        ? localStorage.getItem('estudio-modelo-openrouter') || 'openrouter/free'
+        : '';
+
+    const modeloPagoOpenRouter =
+      provedorIA === 'openrouter' &&
+      modeloEscolhido !== 'openrouter/free' &&
+      !modeloEscolhido.endsWith(':free');
+
+    if (!provedoresComOpcaoGratuita.includes(provedorIA) || modeloPagoOpenRouter) {
+      const ok = window.confirm(
+        `O provedor/modelo selecionado (${provedorIA}${modeloEscolhido ? ` • ${modeloEscolhido}` : ''}) pode gerar cobrança na sua conta.\n\nDeseja continuar?`
+      );
+      if (!ok) return;
+    }
+
     setGerandoRoteiro(true);
     setMensagem('🤖 A IA está lendo seu roteiro e organizando as cenas...');
 
@@ -323,7 +341,8 @@ export default function App() {
           genero,
           personagens: personagensDaHistoria,
           quantidadeCenas,
-          provedor: provedorIA
+          provedor: provedorIA,
+          modelo: modeloEscolhido
         })
       });
 
@@ -400,13 +419,28 @@ export default function App() {
       setVideoUrl('');
       setAba('projeto');
 
+      const nomesProvedores = {
+        gemini: 'Gemini',
+        openrouter: 'OpenRouter',
+        anthropic: 'Claude (Anthropic)',
+        openai: 'OpenAI',
+        groq: 'Groq',
+        mistral: 'Mistral AI',
+        deepseek: 'DeepSeek',
+        xai: 'xAI (Grok)'
+      };
+
       const nomeProvedor =
-        dados.provedorUtilizado === 'openrouter'
-          ? 'OpenRouter'
-          : 'Gemini';
+        nomesProvedores[dados.provedorUtilizado] || dados.provedorUtilizado || 'IA';
+
+      const detalheModelo = dados.modeloUtilizado ? ` (${dados.modeloUtilizado})` : '';
+      const detalheTokens =
+        dados.uso?.tokensTotal != null ? ` • ${dados.uso.tokensTotal} tokens` : '';
+      const detalheCusto =
+        dados.uso?.custoUsd != null ? ` • US$ ${Number(dados.uso.custoUsd).toFixed(5)}` : '';
 
       setMensagem(
-        `✨ ${nomeProvedor} organizou seu roteiro em ${novasCenas.length} cenas! Agora você pode revisar e editar.`
+        `✨ ${nomeProvedor}${detalheModelo} organizou seu roteiro em ${novasCenas.length} cenas${detalheTokens}${detalheCusto}! Agora você pode revisar e editar.`
       );
     } catch (erro) {
       console.error('Erro ao organizar roteiro:', erro);
@@ -913,9 +947,23 @@ export default function App() {
               style={inputStyle}
               disabled={gerandoRoteiro}
             >
-              <option value="gemini">Gemini</option>
-              <option value="openrouter">OpenRouter</option>
+              <option value="gemini">Gemini (opção gratuita com limites)</option>
+              <option value="openrouter">OpenRouter (opção gratuita / vários modelos)</option>
+              <option value="groq">Groq (opção gratuita com limites)</option>
+              <option value="anthropic">Claude — Anthropic (pago)</option>
+              <option value="openai">OpenAI — GPT (pago)</option>
+              <option value="mistral">Mistral AI (consulte plano)</option>
+              <option value="deepseek">DeepSeek (pago)</option>
+              <option value="xai">xAI — Grok (pago)</option>
             </select>
+
+            {provedorIA === 'openrouter' && (
+              <p style={{ color: '#8ed9a8', fontSize: 13, marginTop: -8 }}>
+                Modelo OpenRouter ativo:{' '}
+                <strong>{localStorage.getItem('estudio-modelo-openrouter') || 'openrouter/free'}</strong>{' '}
+                (troque em Conexões de IA).
+              </p>
+            )}
 
             <p style={{ color: '#aab4d0', fontSize: 13 }}>
               A escolha é manual. O Estúdio IA não trocará de provedor
