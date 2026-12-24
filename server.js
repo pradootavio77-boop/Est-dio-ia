@@ -254,9 +254,7 @@ app.post(
       });
     }
   }
-);
-
-// EXCLUIR CONEXÃO
+);// EXCLUIR CONEXÃO
 app.delete(
   '/api/ia/conexoes/:provider',
   exigirUsuario,
@@ -296,11 +294,175 @@ app.delete(
   }
 );
 
+// GERAR IMAGEM REAL DO PERSONAGEM COM A CHAVE GEMINI DO CLIENTE
+app.post(
+  '/api/personagens/gerar-imagem',
+  exigirUsuario,
+  async (req, res) => {
+    try {
+      const { descricao, imagemReferencia } = req.body || {};
+
+      if (
+        typeof descricao !== 'string' ||
+        !descricao.trim() ||
+        descricao.length > 5000
+      ) {
+        return res.status(400).json({
+          sucesso: false,
+          mensagem: 'Descreva o personagem em até 5 mil caracteres.'
+        });
+      }
+
+      let referencia = null;
+
+      if (imagemReferencia) {
+        if (
+          typeof imagemReferencia.data !== 'string' ||
+          typeof imagemReferencia.mimeType !== 'string' ||
+          !['image/jpeg', 'image/png', 'image/webp'].includes(imagemReferencia.mimeType) ||
+          imagemReferencia.data.length > 3500000 ||
+          !/^[A-Za-z0-9+/]+={0,2}$/.test(imagemReferencia.data)
+        ) {
+          return res.status(400).json({
+            sucesso: false,
+            mensagem: 'A foto de referência é inválida ou muito grande.'
+          });
+        }
+
+        referencia = {
+          type: 'image',
+          mime_type: imagemReferencia.mimeType,
+          data: imagemReferencia.data
+        };
+      }
+
+      // BUSCAR A CHAVE GEMINI SOMENTE DO CLIENTE AUTENTICADO
+      const { data: conexao, error: erroConexao } =
+        await supabaseAdmin
+          .from('ai_connections')
+          .select('provider, encrypted_key, encryption_iv, encryption_tag')
+          .eq('user_id', req.usuarioId)
+          .eq('provider', 'gemini')
+          .maybeSingle();
+
+      if (erroConexao) throw erroConexao;
+
+      if (!conexao) {
+        return res.status(400).json({
+          sucesso: false,
+          mensagem: 'Conecte sua conta Gemini na Central de conexões antes de gerar personagens.'
+        });
+      }
+
+      const chave = descriptografar(conexao);
+
+      const instrucao = `
+Crie uma imagem original de personagem para um estúdio profissional de animação.
+A imagem deve mostrar UM ÚNICO personagem, corpo inteiro, centralizado,
+da cabeça aos pés, com mãos e pés visíveis, sem cortes.
+Fundo simples e limpo, iluminação de estúdio, composição vertical 3:4.
+Não inclua letras, palavras, logotipos, molduras, marcas d'água ou outros personagens.
+Crie aparência visual rica, acabamento profissional, rosto expressivo,
+roupas com materiais e detalhes bem definidos.
+Mantenha coerência entre rosto, cabelo, corpo e vestuário.
+Descrição e direção artística:
+${descricao.trim()}
+`;
+
+      const entrada = [
+        { type: 'text', text: instrucao }
+      ];
+
+      if (referencia) entrada.push(referencia);
+
+      const resposta = await fetch(
+        'https://generativelanguage.googleapis.com/v1beta/interactions',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': chave
+          },
+          body: JSON.stringify({
+            model: 'gemini-3.1-flash-image',
+            input: entrada,
+            response_format: {
+              type: 'image',
+              mime_type: 'image/png',
+              aspect_ratio: '3:4',
+              image_size: '1K'
+            }
+          })
+        }
+      );
+
+      const dados = await resposta.json();
+
+      if (!resposta.ok) {
+        console.error('Erro Gemini imagem:', dados);
+
+        return res.status(502).json({
+          sucesso: false,
+          mensagem:
+            dados.error?.message ||
+            dados.message ||
+            'O Gemini não conseguiu gerar a imagem. Verifique a disponibilidade e os limites da sua conta.'
+        });
+      }
+
+      let imagem = dados.output_image?.data || '';
+      let mimeType = dados.output_image?.mime_type || 'image/png';
+
+      if (!imagem && Array.isArray(dados.steps)) {
+        for (const etapa of dados.steps) {
+          if (etapa.type !== 'model_output' || !Array.isArray(etapa.content)) {
+            continue;
+          }
+
+          const bloco = etapa.content.find(item => item.type === 'image' && item.data);
+
+          if (bloco) {
+            imagem = bloco.data;
+            mimeType = bloco.mime_type || 'image/png';
+            break;
+          }
+        }
+      }
+
+      if (!imagem) {
+        console.error('Gemini não retornou imagem:', dados);
+
+        return res.status(502).json({
+          sucesso: false,
+          mensagem: 'O Gemini respondeu, mas não retornou uma imagem. Tente novamente.'
+        });
+      }
+
+      return res.json({
+        sucesso: true,
+        imagem,
+        mimeType,
+        modelo: 'gemini-3.1-flash-image'
+      });
+
+    } catch (erro) {
+      console.error('Erro ao gerar personagem:', erro);
+
+      return res.status(500).json({
+        sucesso: false,
+        mensagem:
+          erro.message ||
+          'Não foi possível gerar a imagem do personagem.'
+      });
+    }
+  }
+);
+
 // ORGANIZAR ROTEIRO COM GEMINI OU OPENROUTER
 app.post(
   '/api/organizar-roteiro',
   exigirUsuario,
-  async (req, res) => {
+    async (req, res) => {
     try {
       const {
         roteiro,
@@ -533,7 +695,7 @@ background deve ser uma cor hexadecimal.
 
       const cenas = historia.scenes.map((cena, indice) => ({
         id: `${provedor}-scene-${Date.now()}-${indice}`,
-        name: String(cena.name || `Cena ${indice + 1}`),
+                name: String(cena.name || `Cena ${indice + 1}`),
         description: String(cena.description || ''),
         dialogue: String(cena.dialogue || ''),
         action: [
