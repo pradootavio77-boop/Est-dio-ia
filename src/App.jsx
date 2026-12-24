@@ -376,6 +376,7 @@ export default function App() {
 
       const duracoesIniciais = novasCenas.map((cena, indice) => {
         const valor = Number(
+          cenasRecebidas[indice].durationInSeconds ||
           cenasRecebidas[indice].duration ||
           cenasRecebidas[indice].duracao ||
           DURACAO_MINIMA_CENA
@@ -446,6 +447,13 @@ export default function App() {
     setMensagem('Preparando a narração completa...');
 
     try {
+      const { data: sessaoVoz } = await supabase.auth.getSession();
+      const tokenVoz = sessaoVoz?.session?.access_token || '';
+      const headersVoz = {
+        'Content-Type': 'application/json',
+        ...(tokenVoz ? { Authorization: `Bearer ${tokenVoz}` } : {})
+      };
+
       const novosAudios = [];
       const novasDuracoes = [];
       let cursorGeral = 0;
@@ -464,7 +472,7 @@ export default function App() {
 
           const resposta = await fetch(`${VOICE_API_URL}/api/voz`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: headersVoz,
             body: JSON.stringify({ texto: partes[parteIndex], voz })
           });
 
@@ -623,9 +631,16 @@ export default function App() {
     }
 
     try {
-      const resposta = await fetch('/api/render', {
+      const baseRender = VOICE_API_URL || window.location.origin;
+      const { data: sessaoRender } = await supabase.auth.getSession();
+      const tokenRender = sessaoRender?.session?.access_token || '';
+
+      const resposta = await fetch(`${baseRender}/api/render`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(tokenRender ? { Authorization: `Bearer ${tokenRender}` } : {})
+        },
         body: JSON.stringify({
           title: titulo,
           background: fundo,
@@ -647,7 +662,7 @@ export default function App() {
 
       const urlCompleta = new URL(
         dados.videoUrl,
-        window.location.origin
+        `${baseRender}/`
       ).href;
 
       setVideoUrl(urlCompleta);
