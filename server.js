@@ -195,9 +195,7 @@ app.get(
       });
     }
   }
-);
-
-// SALVAR OU ATUALIZAR CONEXÃO DE IA
+);// SALVAR OU ATUALIZAR CONEXÃO DE IA
 app.post(
   '/api/ia/conexoes',
   exigirUsuario,
@@ -295,7 +293,10 @@ app.delete(
         mensagem: 'Não foi possível excluir a conexão.'
       });
     }
-  }// ORGANIZAR ROTEIRO COM GEMINI OU OPENROUTER
+  }
+);
+
+// ORGANIZAR ROTEIRO COM GEMINI OU OPENROUTER
 app.post(
   '/api/organizar-roteiro',
   exigirUsuario,
@@ -467,9 +468,7 @@ background deve ser uma cor hexadecimal.
         textoGerado = dados.candidates?.[0]?.content?.parts
           ?.map(parte => parte.text || '')
           .join('')
-          .trim();
-
-      } else {
+          .trim();      } else {
         // OPENROUTER
         const resposta = await fetch(
           'https://openrouter.ai/api/v1/chat/completions',
@@ -578,7 +577,9 @@ background deve ser uma cor hexadecimal.
       });
     }
   }
-);// TESTE DE VOZ
+);
+
+// TESTE DE VOZ
 app.get('/api/testar-voz', async (req, res) => {
   try {
     await fs.mkdir(OUTPUT_DIR, { recursive: true });
@@ -764,4 +765,3 @@ app.listen(PORT, '0.0.0.0', () => {
     `Estúdio IA funcionando na porta ${PORT}`
   );
 });
-);
