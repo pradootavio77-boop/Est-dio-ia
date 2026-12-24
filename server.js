@@ -190,7 +190,8 @@ app.get(
       console.error('Erro ao consultar conexões:', erro);
 
       return res.status(500).json({
-                mensagem: 'Não foi possível consultar suas conexões.'
+        sucesso: false,
+        mensagem: 'Não foi possível consultar suas conexões.'
       });
     }
   }
@@ -294,10 +295,7 @@ app.delete(
         mensagem: 'Não foi possível excluir a conexão.'
       });
     }
-  }
-);
-
-// ORGANIZAR ROTEIRO COM GEMINI OU OPENROUTER
+  }// ORGANIZAR ROTEIRO COM GEMINI OU OPENROUTER
 app.post(
   '/api/organizar-roteiro',
   exigirUsuario,
@@ -427,10 +425,11 @@ background deve ser uma cor hexadecimal.
 `;
 
       let textoGerado = '';
-            // GEMINI
+
+      // GEMINI
       if (provedor === 'gemini') {
         const resposta = await fetch(
-          'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+          'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
           {
             method: 'POST',
             headers: {
@@ -579,9 +578,7 @@ background deve ser uma cor hexadecimal.
       });
     }
   }
-);
-
-// TESTE DE VOZ
+);// TESTE DE VOZ
 app.get('/api/testar-voz', async (req, res) => {
   try {
     await fs.mkdir(OUTPUT_DIR, { recursive: true });
@@ -616,7 +613,9 @@ app.get('/api/personagens', (req, res) => {
   res.json({
     personagens: []
   });
-});// GERAÇÃO DE VOZ
+});
+
+// GERAÇÃO DE VOZ
 app.post('/api/voz', async (req, res) => {
   try {
     const { texto, voz } = req.body || {};
@@ -685,9 +684,7 @@ app.post('/api/voz', async (req, res) => {
       mensagem: 'Não foi possível gerar a voz. Tente novamente.'
     });
   }
-});
-
-// GERAÇÃO DE VÍDEO
+});// GERAÇÃO DE VÍDEO
 app.post('/api/render', async (req, res) => {
   try {
     const {
@@ -767,3 +764,4 @@ app.listen(PORT, '0.0.0.0', () => {
     `Estúdio IA funcionando na porta ${PORT}`
   );
 });
+);
