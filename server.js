@@ -190,12 +190,13 @@ app.get(
       console.error('Erro ao consultar conexões:', erro);
 
       return res.status(500).json({
-        sucesso: false,
-        mensagem: 'Não foi possível consultar suas conexões.'
+                mensagem: 'Não foi possível consultar suas conexões.'
       });
     }
   }
-);// SALVAR OU ATUALIZAR CONEXÃO DE IA
+);
+
+// SALVAR OU ATUALIZAR CONEXÃO DE IA
 app.post(
   '/api/ia/conexoes',
   exigirUsuario,
