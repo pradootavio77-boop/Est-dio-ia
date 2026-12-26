@@ -240,34 +240,56 @@ export default function VideoComposition({
         ? 'andar'
         : talking
           ? 'conversar'
-          : 'parado');  const fadeIn = interpolate(
-    sceneFrame,
-    [0, 12],
-    [0, 1],
-    { extrapolateRight: 'clamp' }
-  );
+          : 'parado');  const transicao = activeScene?.transicao || 'fade';
+  const cameraTipo = activeScene?.camera || 'zoom_in';
 
-  const fadeOut = interpolate(
-    sceneFrame,
-    [Math.max(0, framesPerScene - 12), framesPerScene],
-    [1, 0],
-    { extrapolateLeft: 'clamp' }
-  );
+  const fadeIn = transicao === 'corte'
+    ? 1
+    : interpolate(
+        sceneFrame,
+        [0, 12],
+        [0, 1],
+        { extrapolateRight: 'clamp' }
+      );
+
+  const fadeOut = transicao === 'corte'
+    ? 1
+    : interpolate(
+        sceneFrame,
+        [Math.max(0, framesPerScene - 12), framesPerScene],
+        [1, 0],
+        { extrapolateLeft: 'clamp' }
+      );
 
   const sceneOpacity = Math.min(fadeIn, fadeOut);
 
-  const zoom = interpolate(
-    sceneFrame,
-    [0, framesPerScene],
-    [0.85, 1.25],
-    {
-      extrapolateRight: 'clamp',
-      easing: Easing.inOut(Easing.cubic)
-    }
-  );
+  const zoomBase = cameraTipo === 'zoom_out'
+    ? interpolate(sceneFrame, [0, framesPerScene], [1.22, 0.92], {
+        extrapolateRight: 'clamp',
+        easing: Easing.inOut(Easing.cubic)
+      })
+    : cameraTipo === 'estatico'
+      ? 1
+      : interpolate(sceneFrame, [0, framesPerScene], [0.92, 1.2], {
+          extrapolateRight: 'clamp',
+          easing: Easing.inOut(Easing.cubic)
+        });
 
-  const cameraX = Math.sin(sceneFrame / 55) * 15;
-  const cameraY = Math.cos(sceneFrame / 65) * 8;
+  const zoomTransicao = transicao === 'zoom'
+    ? interpolate(sceneFrame, [0, 12], [0.85, 1], { extrapolateRight: 'clamp' })
+    : 1;
+
+  const zoom = zoomBase * zoomTransicao;
+
+  const cameraX = cameraTipo === 'pan_esquerda'
+    ? interpolate(sceneFrame, [0, framesPerScene], [45, -45], { extrapolateRight: 'clamp' })
+    : cameraTipo === 'pan_direita'
+      ? interpolate(sceneFrame, [0, framesPerScene], [-45, 45], { extrapolateRight: 'clamp' })
+      : cameraTipo === 'estatico'
+        ? 0
+        : Math.sin(sceneFrame / 55) * 12;
+
+  const cameraY = cameraTipo === 'estatico' ? 0 : Math.cos(sceneFrame / 65) * 6;
 
   return (
     <AbsoluteFill style={{

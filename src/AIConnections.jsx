@@ -351,11 +351,13 @@ export default function AIConnections() {
             onChange={e => setProvedor(e.target.value)}
             style={campo}
           >
-            {catalogo.map(p => (
-              <option key={p.id} value={p.id}>
-                {p.nome} — {p.detalhe}
-              </option>
-            ))}
+            {catalogo
+              .filter(p => p.exigeChaveCliente !== false)
+              .map(p => (
+                <option key={p.id} value={p.id}>
+                  {p.nome} — {p.detalhe}
+                </option>
+              ))}
           </select>
 
           {infoSelecionado && (
@@ -418,13 +420,17 @@ export default function AIConnections() {
           catalogo.map(info => {
             const c = conexaoPorId(info.id);
             const teste = resultadosTeste[info.id];
+            const servidorProprio = info.exigeChaveCliente === false;
+            const conectadoEfetivo = servidorProprio
+              ? Boolean(info.configuradoNoServidor)
+              : Boolean(c);
 
             return (
               <div
                 key={info.id}
                 style={{
                   background: '#18223b',
-                  border: `1px solid ${c ? '#2f855a' : '#394565'}`,
+                  border: `1px solid ${conectadoEfetivo ? '#2f855a' : '#394565'}`,
                   borderRadius: 12,
                   padding: 15,
                   marginBottom: 12
@@ -444,11 +450,15 @@ export default function AIConnections() {
                     </span>
 
                     <div style={{
-                      color: c ? '#8ed9a8' : '#b8c4df',
+                      color: conectadoEfetivo ? '#8ed9a8' : '#b8c4df',
                       fontSize: 13,
                       marginTop: 5
                     }}>
-                      {c ? `● Conectado (${c.chaveMascarada})` : '○ Desconectado'}
+                      {servidorProprio
+                        ? (info.configuradoNoServidor
+                            ? `● Configurado no servidor (modelo padrão: ${info.modeloPadrao})`
+                            : '○ Não configurado no servidor (defina OLLAMA_BASE_URL)')
+                        : (c ? `● Conectado (${c.chaveMascarada})` : '○ Desconectado')}
                     </div>
 
                     <div style={{ color: '#b8c4df', fontSize: 12, marginTop: 6 }}>
@@ -456,11 +466,13 @@ export default function AIConnections() {
                     </div>
 
                     <div style={{ color: '#f5d58a', fontSize: 12, marginTop: 4 }}>
-                      {info.gratuitoDisponivel ? 'Possui opção gratuita (com limites)' : 'Uso pago na sua conta'}
+                      {servidorProprio
+                        ? 'Sem chave exigida do cliente (infraestrutura própria)'
+                        : (info.gratuitoDisponivel ? 'Possui opção gratuita (com limites)' : 'Uso pago na sua conta')}
                     </div>
                   </div>
 
-                  {c && (
+                  {conectadoEfetivo && (
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                       <button
                         type="button"
@@ -478,20 +490,22 @@ export default function AIConnections() {
                         {testando === info.id ? 'Testando...' : 'Testar (grátis)'}
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => removerConexao(info.id)}
-                        style={{
-                          padding: '10px 14px',
-                          border: '1px solid #8d4444',
-                          borderRadius: 8,
-                          background: '#351c1c',
-                          color: '#ffaaaa',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        Remover
-                      </button>
+                      {!servidorProprio && c && (
+                        <button
+                          type="button"
+                          onClick={() => removerConexao(info.id)}
+                          style={{
+                            padding: '10px 14px',
+                            border: '1px solid #8d4444',
+                            borderRadius: 8,
+                            background: '#351c1c',
+                            color: '#ffaaaa',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          Remover
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
