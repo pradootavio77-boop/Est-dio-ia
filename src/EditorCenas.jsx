@@ -365,6 +365,55 @@ export default function EditorCenas({
             <option value="comemorar">Comemorar</option>
           </select>
 
+          <label>Movimento de câmera</label>
+          <select
+            value={cena.camera || 'zoom_in'}
+            onChange={e =>
+              atualizarCena(indice, 'camera', e.target.value)
+            }
+            style={estilo}
+          >
+            <option value="zoom_in">Aproximar (Zoom in)</option>
+            <option value="zoom_out">Afastar (Zoom out)</option>
+            <option value="pan_esquerda">Deslizar para esquerda</option>
+            <option value="pan_direita">Deslizar para direita</option>
+            <option value="estatico">Câmera parada</option>
+          </select>
+
+          <label>Transição da cena</label>
+          <select
+            value={cena.transicao || 'fade'}
+            onChange={e =>
+              atualizarCena(indice, 'transicao', e.target.value)
+            }
+            style={estilo}
+          >
+            <option value="fade">Fade suave</option>
+            <option value="corte">Corte direto</option>
+            <option value="zoom">Zoom</option>
+          </select>
+
+          <label>Legenda personalizada (opcional — substitui o texto automático no SRT/vídeo)</label>
+          <textarea
+            value={cena.legendaCustom || ''}
+            onChange={e =>
+              atualizarCena(indice, 'legendaCustom', e.target.value)
+            }
+            rows={2}
+            placeholder="Deixe vazio para usar a fala e descrição automaticamente..."
+            style={estilo}
+          />
+
+          <label>Nota de música / efeito sonoro (planejamento)</label>
+          <input
+            value={cena.notaAudio || ''}
+            onChange={e =>
+              atualizarCena(indice, 'notaAudio', e.target.value)
+            }
+            placeholder="Ex.: trilha calma, passos leves, vento..."
+            style={estilo}
+          />
+
           <label>Cor de fundo da cena</label>
           <input
             type="color"

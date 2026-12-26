@@ -6,22 +6,37 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 import { EdgeTTS } from 'node-edge-tts';
-import { renderVideo } from './render-service.js';
+import {
+  renderVideo,
+  enfileirarRender,
+  obterJobRender,
+  listarJobsRender,
+  obterStatusFila,
+  obterDiretorioSaida
+} from './render-service.js';
 import {
   PROVEDORES_IDS,
   listarCatalogoPublico,
   obterProvedor,
+  obterConfigOllama,
   testarConexaoProvedor,
   listarModelosOpenRouter,
   executarTextoComProvedor
 } from './server/aiProviders.js';
+import { listarAgentesPublico } from './agents/registry.js';
+import {
+  planejarExecucaoAtlas,
+  executarPipelineAgentes,
+  listarHistoricoMemoria
+} from './agents/orchestrator.js';
+import { gerarLegendasDasCenas } from './agents/subtitles.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const OUTPUT_DIR = path.join(__dirname, 'out');
+const OUTPUT_DIR = obterDiretorioSaida();
 
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
   .split(',')
@@ -29,7 +44,14 @@ const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
   .filter(Boolean);
 
 const REQUIRE_AUTH_MEDIA = process.env.REQUIRE_AUTH_MEDIA === 'true';
-const ARQUIVO_MAX_IDADE_MS = 2 * 60 * 60 * 1000;
+const TEMP_MAX_AGE_MS = Math.max(
+  60 * 1000,
+  Number(process.env.TEMP_MAX_AGE_MS) || 2 * 60 * 60 * 1000
+);
+const VIDEO_MAX_AGE_MS = Math.max(
+  TEMP_MAX_AGE_MS,
+  Number(process.env.VIDEO_MAX_AGE_MS) || 7 * 24 * 60 * 60 * 1000
+);
 
 app.use(
   cors(
@@ -142,19 +164,22 @@ function extrairJsonSeguro(textoBruto) {
   }
 }
 
-// LIMPEZA AUTOMÁTICA DE ARQUIVOS TEMPORÁRIOS ANTIGOS EM out/
+// LIMPEZA AUTOMÁTICA SEGURA EM out/ (separa áudios temporários de vídeos finais)
 async function limparArquivosAntigos() {
   try {
     const entradas = await fs.readdir(OUTPUT_DIR);
     const agora = Date.now();
 
     for (const nome of entradas) {
-      if (!nome.endsWith('.mp3') && !nome.endsWith('.mp4')) continue;
+      const ehTempAudio = nome.endsWith('.mp3');
+      const ehVideoFinal = nome.endsWith('.mp4');
+      if (!ehTempAudio && !ehVideoFinal) continue;
 
+      const maxIdade = ehTempAudio ? TEMP_MAX_AGE_MS : VIDEO_MAX_AGE_MS;
       const caminho = path.join(OUTPUT_DIR, nome);
       try {
         const info = await fs.stat(caminho);
-        if (info.isFile() && agora - info.mtimeMs > ARQUIVO_MAX_IDADE_MS) {
+        if (info.isFile() && agora - info.mtimeMs > maxIdade) {
           await fs.unlink(caminho);
         }
       } catch {
@@ -164,6 +189,81 @@ async function limparArquivosAntigos() {
   } catch {
     // Diretório out/ ainda não criado
   }
+}
+
+// PERSISTÊNCIA OPCIONAL DE HISTÓRICO DE AGENTES NO SUPABASE
+async function persistirExecucaoAgente(registro) {
+  if (!supabaseAdmin || !registro?.user_id) return;
+  const { error } = await supabaseAdmin.from('agent_runs').upsert(registro);
+  if (error) {
+    console.warn('agent_runs ainda não disponível no Supabase:', error.message);
+  }
+}
+
+// PERSISTÊNCIA OPCIONAL DE JOBS DE RENDER NO SUPABASE
+async function persistirJobRender(job) {
+  if (!supabaseAdmin || !job?.id) return;
+  const { error } = await supabaseAdmin.from('render_jobs').upsert({
+    id: job.id,
+    user_id: job.userId || null,
+    titulo: job.titulo || 'Meu vídeo',
+    status: job.status,
+    progresso: job.progresso || 0,
+    video_url: job.videoUrl || null,
+    arquivo_nome: job.fileName || null,
+    tamanho_bytes: job.tamanhoBytes || null,
+    duracao_segundos: job.duracaoSegundos || null,
+    tempo_render_ms: job.tempoRenderMs || null,
+    erro: job.erro || null,
+    metricas: job.metricas || {},
+    criado_em: job.criadoEm,
+    iniciado_em: job.iniciadoEm,
+    concluido_em: job.concluidoEm
+  });
+  if (error) {
+    console.warn('render_jobs ainda não disponível no Supabase:', error.message);
+  }
+}
+
+// HELPER: BUSCAR CHAVE DE IA DO CLIENTE OU AUTORIZAR OLLAMA DO SERVIDOR
+async function resolverChaveProvedor(userId, provedor) {
+  const info = obterProvedor(provedor);
+  if (!info) {
+    const err = new Error('Provedor de IA não permitido.');
+    err.status = 400;
+    throw err;
+  }
+
+  if (info.exigeChaveCliente === false) {
+    const cfg = obterConfigOllama();
+    if (!cfg.configurado) {
+      const err = new Error(
+        'O servidor Ollama não está configurado neste ambiente (OLLAMA_BASE_URL ausente).'
+      );
+      err.status = 503;
+      throw err;
+    }
+    return '';
+  }
+
+  const { data: conexao, error: erroConexao } = await supabaseAdmin
+    .from('ai_connections')
+    .select('provider, encrypted_key, encryption_iv, encryption_tag')
+    .eq('user_id', userId)
+    .eq('provider', provedor)
+    .maybeSingle();
+
+  if (erroConexao) throw erroConexao;
+
+  if (!conexao) {
+    const err = new Error(
+      `Conecte sua conta do ${info.nome} na Central de conexões antes de continuar.`
+    );
+    err.status = 400;
+    throw err;
+  }
+
+  return descriptografar(conexao);
 }
 
 // CHAVE MESTRA DE CRIPTOGRAFIA
@@ -225,10 +325,11 @@ function descriptografar(registro) {
 
 // STATUS DO SERVIDOR
 app.get('/api/status', (req, res) => {
+  const ollama = obterConfigOllama();
   res.json({
     sucesso: true,
     mensagem: 'Servidor do Estúdio IA funcionando!',
-    versao: '2.0.0',
+    versao: '2.1.0',
     supabaseConfigurado: Boolean(supabaseAdmin),
     cofreConfigurado: Boolean(
       supabaseAdmin &&
@@ -237,7 +338,11 @@ app.get('/api/status', (req, res) => {
       )
     ),
     corsRestrito: ALLOWED_ORIGINS.length > 0,
-    authVozRenderAtiva: REQUIRE_AUTH_MEDIA
+    authVozRenderAtiva: REQUIRE_AUTH_MEDIA,
+    ollamaConfigurado: ollama.configurado,
+    ollamaModeloPadrao: ollama.configurado ? ollama.modeloPadrao : null,
+    totalAgentes: listarAgentesPublico().length,
+    filaRender: obterStatusFila()
   });
 });
 
@@ -395,23 +500,7 @@ app.post(
         });
       }
 
-      const { data: conexao, error: erroConexao } = await supabaseAdmin
-        .from('ai_connections')
-        .select('provider, encrypted_key, encryption_iv, encryption_tag')
-        .eq('user_id', req.usuarioId)
-        .eq('provider', provider)
-        .maybeSingle();
-
-      if (erroConexao) throw erroConexao;
-
-      if (!conexao) {
-        return res.status(404).json({
-          sucesso: false,
-          mensagem: 'Este provedor ainda não está conectado na sua conta.'
-        });
-      }
-
-      const chave = descriptografar(conexao);
+      const chave = await resolverChaveProvedor(req.usuarioId, provider);
       const resultado = await testarConexaoProvedor({
         provedor: provider,
         apiKey: chave
@@ -424,7 +513,7 @@ app.post(
     } catch (erro) {
       console.error('Erro ao testar conexão:', erro);
 
-      return res.status(502).json({
+      return res.status(erro.status || 502).json({
         sucesso: false,
         mensagem: erro.message || 'Não foi possível validar esta conexão.'
       });
@@ -677,28 +766,8 @@ app.post(
         });
       }
 
-      // BUSCAR SOMENTE A CHAVE DO CLIENTE LOGADO
-      const { data: conexao, error: erroConexao } =
-        await supabaseAdmin
-          .from('ai_connections')
-          .select(
-            'provider, encrypted_key, encryption_iv, encryption_tag'
-          )
-          .eq('user_id', req.usuarioId)
-          .eq('provider', provedor)
-          .maybeSingle();
-
-      if (erroConexao) throw erroConexao;
-
-      if (!conexao) {
-        return res.status(400).json({
-          sucesso: false,
-          mensagem:
-            `Conecte sua conta do ${infoProvedor.nome} na Central de conexões antes de continuar.`
-        });
-      }
-
-      const chave = descriptografar(conexao);
+      // BUSCAR A CHAVE DO CLIENTE LOGADO (OU AUTORIZAR OLLAMA DO SERVIDOR)
+      const chave = await resolverChaveProvedor(req.usuarioId, provedor);
 
       const quantidade = Math.min(
         20,
@@ -980,22 +1049,232 @@ app.post('/api/render', exigirUsuarioMidia, async (req, res) => {
       audioClips: Array.isArray(audioClips)
         ? audioClips
         : []
+    }, {
+      userId: req.usuarioId || null,
+      onUpdate: persistirJobRender
     });
 
     return res.json({
       sucesso: true,
       mensagem: 'Vídeo criado!',
-      videoUrl: `/videos/${resultado.fileName}`
+      videoUrl: `/videos/${resultado.fileName}`,
+      tamanhoBytes: resultado.tamanhoBytes,
+      duracaoSegundos: resultado.duracaoSegundos,
+      tempoRenderMs: resultado.tempoRenderMs
     });
 
   } catch (erro) {
     console.error('Erro ao gerar vídeo:', erro);
 
-    return res.status(500).json({
+    return res.status(erro.status || 500).json({
       sucesso: false,
       mensagem:
         erro.message ||
         'Não foi possível gerar o vídeo.'
+    });
+  }
+});
+
+// === FILA ASSÍNCRONA DE RENDERIZAÇÃO E MÉTRICAS ===
+app.post('/api/render/jobs', exigirUsuarioMidia, (req, res) => {
+  try {
+    const {
+      title,
+      background,
+      durationInSeconds,
+      characters,
+      scenes,
+      sceneDurations,
+      audioClips
+    } = req.body || {};
+
+    const duracao = Math.min(
+      1800,
+      Math.max(1, Number(durationInSeconds) || 10)
+    );
+
+    const { job } = enfileirarRender(
+      {
+        title: title || 'Meu vídeo',
+        background: background || '#101a35',
+        durationInSeconds: duracao,
+        characters: Array.isArray(characters) ? characters : [],
+        scenes: Array.isArray(scenes) ? scenes : [],
+        sceneDurations: Array.isArray(sceneDurations) ? sceneDurations : [],
+        audioClips: Array.isArray(audioClips) ? audioClips : []
+      },
+      {
+        userId: req.usuarioId || null,
+        onUpdate: persistirJobRender
+      }
+    );
+
+    return res.status(202).json({
+      sucesso: true,
+      mensagem: 'Renderização adicionada à fila.',
+      job
+    });
+  } catch (erro) {
+    return res.status(erro.status || 500).json({
+      sucesso: false,
+      mensagem: erro.message || 'Não foi possível enfileirar a renderização.'
+    });
+  }
+});
+
+app.get('/api/render/jobs', exigirUsuarioMidia, (req, res) => {
+  return res.json({
+    sucesso: true,
+    jobs: listarJobsRender(req.usuarioId || null)
+  });
+});
+
+app.get('/api/render/jobs/:id', exigirUsuarioMidia, (req, res) => {
+  const job = obterJobRender(req.params.id, req.usuarioId || null);
+  if (!job) {
+    return res.status(404).json({
+      sucesso: false,
+      mensagem: 'Job de renderização não encontrado.'
+    });
+  }
+  return res.json({
+    sucesso: true,
+    job
+  });
+});
+
+app.get('/api/render/metricas', (req, res) => {
+  return res.json({
+    sucesso: true,
+    ...obterStatusFila()
+  });
+});
+
+// === LEGENDAS REAIS (SRT / WebVTT / JSON) ===
+app.post('/api/legendas', (req, res) => {
+  const { scenes = [], sceneDurations = [] } = req.body || {};
+  if (!Array.isArray(scenes) || !scenes.length) {
+    return res.status(400).json({
+      sucesso: false,
+      mensagem: 'Envie pelo menos uma cena para gerar legendas.'
+    });
+  }
+
+  const resultado = gerarLegendasDasCenas(
+    scenes,
+    Array.isArray(sceneDurations) ? sceneDurations : []
+  );
+
+  return res.json({
+    sucesso: true,
+    ...resultado
+  });
+});
+
+// === EQUIPE DOS 12 AGENTES (ATLAS E ORQUESTRADOR) ===
+app.get('/api/agentes', (req, res) => {
+  return res.json({
+    sucesso: true,
+    total: listarAgentesPublico().length,
+    agentes: listarAgentesPublico()
+  });
+});
+
+app.post('/api/agentes/plano', (req, res) => {
+  try {
+    const plano = planejarExecucaoAtlas(req.body || {});
+    return res.json({
+      sucesso: true,
+      plano
+    });
+  } catch (erro) {
+    return res.status(400).json({
+      sucesso: false,
+      mensagem: erro.message || 'Não foi possível montar o plano do Atlas.'
+    });
+  }
+});
+
+app.post('/api/agentes/executar', exigirUsuario, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const usarIA = Boolean(body.usarIA);
+    const provedor = String(body.provedor || 'gemini');
+    const modelo = String(body.modelo || '');
+
+    let chamarIA = null;
+
+    if (usarIA) {
+      const infoProvedor = obterProvedor(provedor);
+      if (!infoProvedor || !infoProvedor.capacidades.texto) {
+        return res.status(400).json({
+          sucesso: false,
+          mensagem: 'Escolha um provedor de IA de texto válido.'
+        });
+      }
+
+      const chave = await resolverChaveProvedor(req.usuarioId, provedor);
+
+      chamarIA = ({ systemPrompt, instrucao, formatoJson }) =>
+        executarTextoComProvedor({
+          provedor,
+          apiKey: chave,
+          modelo,
+          systemPrompt,
+          instrucao,
+          formatoJson
+        });
+    }
+
+    const resultado = await executarPipelineAgentes({
+      userId: req.usuarioId,
+      entrada: body,
+      chamarIA,
+      persistirExecucao: persistirExecucaoAgente
+    });
+
+    return res.json({
+      sucesso: true,
+      ...resultado
+    });
+  } catch (erro) {
+    console.error('Erro ao executar equipe de agentes:', erro);
+    return res.status(erro.status || 500).json({
+      sucesso: false,
+      mensagem: erro.message || 'Não foi possível executar os agentes.'
+    });
+  }
+});
+
+app.get('/api/agentes/execucoes', exigirUsuario, async (req, res) => {
+  try {
+    if (supabaseAdmin) {
+      const { data, error } = await supabaseAdmin
+        .from('agent_runs')
+        .select('id, titulo, status, modo, provedor, modelo, metricas, erros, criado_em, concluido_em')
+        .eq('user_id', req.usuarioId)
+        .order('criado_em', { ascending: false })
+        .limit(20);
+
+      if (!error && Array.isArray(data)) {
+        return res.json({
+          sucesso: true,
+          origem: 'supabase',
+          execucoes: data
+        });
+      }
+    }
+
+    return res.json({
+      sucesso: true,
+      origem: 'memoria',
+      execucoes: listarHistoricoMemoria(req.usuarioId)
+    });
+  } catch (erro) {
+    return res.json({
+      sucesso: true,
+      origem: 'memoria',
+      execucoes: listarHistoricoMemoria(req.usuarioId)
     });
   }
 });

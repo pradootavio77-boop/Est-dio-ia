@@ -1,3 +1,10 @@
+# Blueprint do Render para o backend do Estúdio IA.
+# ATENÇÃO:
+# - Variáveis com "sync: false" NÃO ficam no repositório: preencha no painel do Render.
+# - O plano "free" tem memória/CPU limitadas (512 MB RAM) e dorme por inatividade,
+#   o que pode encerrar renderizações Remotion + Chromium + FFmpeg.
+# - Para produção e meta inicial de até 50 vídeos curtos/dia, recomenda-se
+#   avaliar plano pago (ex.: standard) ou worker dedicado com disco persistente.
 
 services:
   - type: web
@@ -9,4 +16,29 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
-        
+      - key: PORT
+        value: "3000"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: AI_ENCRYPTION
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: REQUIRE_AUTH_MEDIA
+        value: "true"
+      - key: RENDER_CONCURRENCY
+        value: "1"
+      - key: MAX_RENDER_TIMEOUT_MS
+        value: "600000"
+      - key: TEMP_MAX_AGE_MS
+        value: "7200000"
+      - key: VIDEO_MAX_AGE_MS
+        value: "604800000"
+      # Opcional: servidor Ollama próprio para modelos abertos de texto (ex.: Qwen).
+      # Nunca usar Ollama como gerador de vídeo completo.
+      - key: OLLAMA_BASE_URL
+        sync: false
+      - key: OLLAMA_DEFAULT_MODEL
+        sync: false
