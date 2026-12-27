@@ -1,6 +1,6 @@
 # Roteiro de validação real: Supabase, Storage e fila
 
-Este roteiro é para um projeto Supabase de desenvolvimento/staging isolado. Ele não autoriza aplicar SQL, criar ou excluir dados, alterar configurações de produção, contratar plano ou habilitar recursos pagos. O schema atual ainda não foi aplicado em produção.
+Este roteiro é para um projeto Supabase de desenvolvimento/staging isolado. Ele não autoriza aplicar SQL, criar ou excluir dados, alterar configurações de produção, contratar plano ou habilitar recursos pagos. O schema já foi aplicado e verificado no projeto de produção autorizado; estes testes operacionais continuam deliberadamente restritos a staging.
 
 ## Configuração necessária
 
