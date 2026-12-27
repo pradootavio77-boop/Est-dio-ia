@@ -115,8 +115,14 @@ export default function App({ userId } = {}) {
 
   const [videosSalvos, setVideosSalvos] = useState([]);
   const [urlsVideos, setUrlsVideos] = useState({});
+  const [videosNuvem, setVideosNuvem] = useState([]);
+  const [urlsNuvem, setUrlsNuvem] = useState({});
 
   useEffect(() => {
+    setVideosSalvos([]);
+    setVideosNuvem([]);
+    setUrlsNuvem({});
+    setVideoUrl('');
     try {
       const lista = JSON.parse(localStorage.getItem(chaveCachePersonagens) || '[]');
       const listaSegura = Array.isArray(lista) ? lista : [];
@@ -148,28 +154,68 @@ export default function App({ userId } = {}) {
 
   async function carregarVideos() {
     try {
-      const lista = await listarVideos();
+      const lista = await listarVideos(userId || null);
       setVideosSalvos(lista);
     } catch (erro) {
       console.error(erro);
       setMensagem('Não consegui carregar seus vídeos salvos.');
     }
+    try {
+      const { data } = await supabase.auth.getSession();
+      const token = data?.session?.access_token;
+      if (!token) return;
+      const base = VOICE_API_URL || window.location.origin;
+      const resposta = await fetch(`${base}/api/videos`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!resposta.ok) return;
+      const dados = await resposta.json();
+      setVideosNuvem((dados.videos || []).map(video => ({
+        id: video.id,
+        titulo: video.titulo,
+        data: video.criado_em,
+        renderJobId: video.render_job_id
+      })).filter(video => video.renderJobId));
+    } catch (erro) {
+      console.warn('Biblioteca remota indisponível:', erro);
+    }
   }
 
-  async function salvarVideoNaBiblioteca(url) {
+  async function abrirVideoNuvem(video) {
+    try {
+      const { data } = await supabase.auth.getSession();
+      const token = data?.session?.access_token;
+      if (!token) throw new Error('Entre novamente para abrir este vídeo.');
+      const base = VOICE_API_URL || window.location.origin;
+      const resposta = await fetch(`${base}/api/videos/by-job/${encodeURIComponent(video.renderJobId)}/content`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!resposta.ok) throw new Error('Não foi possível abrir o vídeo da nuvem.');
+      const blob = await resposta.blob();
+      const url = URL.createObjectURL(blob);
+      setUrlsNuvem(prev => ({ ...prev, [video.id]: url }));
+    } catch (erro) {
+      setMensagem(erro.message || 'Falha ao abrir vídeo da nuvem.');
+    }
+  }
+
+  async function salvarVideoNaBiblioteca(url, accessToken = '', blobPronto = null) {
     try {
       setMensagem('Guardando o vídeo em Meus vídeos...');
 
-      const resposta = await fetch(url);
-      if (!resposta.ok) {
-        throw new Error('Não consegui baixar o vídeo para guardar.');
+      let blob = blobPronto;
+      if (!blob) {
+        const resposta = await fetch(url, {
+          headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {}
+        });
+        if (!resposta.ok) throw new Error('Não consegui baixar o vídeo para guardar.');
+        blob = await resposta.blob();
       }
-
-      const blob = await resposta.blob();
 
       await salvarVideo({
         titulo: titulo || 'Meu vídeo',
         blob,
+        userId: userId || null,
         data: new Date().toISOString()
       });
 
@@ -187,7 +233,7 @@ export default function App({ userId } = {}) {
     if (!window.confirm('Deseja excluir este vídeo salvo?')) return;
 
     try {
-      await excluirVideo(id);
+      await excluirVideo(id, userId || null);
       await carregarVideos();
       setMensagem('Vídeo excluído da biblioteca.');
     } catch (erro) {
@@ -201,7 +247,7 @@ export default function App({ userId } = {}) {
     if (!novoTitulo || !novoTitulo.trim()) return;
 
     try {
-      await renomearVideo(video.id, novoTitulo.trim());
+      await renomearVideo(video.id, novoTitulo.trim(), userId || null);
       await carregarVideos();
       setMensagem('Nome do vídeo atualizado!');
     } catch (erro) {
@@ -525,7 +571,17 @@ export default function App({ userId } = {}) {
             );
           }
 
-          const src = new URL(dados.audioUrl, `${VOICE_API_URL}/`).href;
+          const srcRemoto = new URL(dados.audioUrl, `${VOICE_API_URL}/`).href;
+          const respostaAudio = await fetch(srcRemoto, {
+            headers: tokenVoz ? { Authorization: `Bearer ${tokenVoz}` } : {}
+          });
+          if (!respostaAudio.ok) throw new Error('Não foi possível baixar o áudio protegido.');
+          const bytesAudio = new Uint8Array(await respostaAudio.arrayBuffer());
+          let binarioAudio = '';
+          for (let indice = 0; indice < bytesAudio.length; indice += 0x8000) {
+            binarioAudio += String.fromCharCode(...bytesAudio.subarray(indice, indice + 0x8000));
+          }
+          const src = `data:audio/mpeg;base64,${btoa(binarioAudio)}`;
           const duracaoAudio = await medirDuracaoAudio(src);
           const framesAudio = Math.max(1, Math.ceil(duracaoAudio * FPS));
 
@@ -754,8 +810,14 @@ export default function App({ userId } = {}) {
         `${baseRender}/`
       ).href;
 
-      setVideoUrl(urlCompleta);
-      await salvarVideoNaBiblioteca(urlCompleta);
+      const respostaVideo = await fetch(urlCompleta, {
+        headers: tokenRender ? { Authorization: `Bearer ${tokenRender}` } : {}
+      });
+      if (!respostaVideo.ok) throw new Error('Não foi possível abrir o MP4 protegido.');
+      const blobVideo = await respostaVideo.blob();
+      const urlLocalVideo = URL.createObjectURL(blobVideo);
+      setVideoUrl(urlLocalVideo);
+      await salvarVideoNaBiblioteca(urlCompleta, tokenRender, blobVideo);
     } catch (erroServidor) {
       setMensagem(
         'Não foi possível exportar neste aparelho nem no servidor: ' +
@@ -1359,7 +1421,7 @@ export default function App({ userId } = {}) {
           <h2>📁 Meus vídeos</h2>
           <p>Seus vídeos guardados neste aparelho e navegador.</p>
 
-          {videosSalvos.length === 0 ? (
+          {videosSalvos.length === 0 && videosNuvem.length === 0 ? (
             <div style={{
               background: '#18223b',
               padding: 22,
@@ -1378,7 +1440,7 @@ export default function App({ userId } = {}) {
             </div>
           ) : (
             <>
-              <p>{videosSalvos.length} vídeo(s) salvo(s)</p>
+              <p>{videosSalvos.length + videosNuvem.length} vídeo(s) disponível(is)</p>
 
               {videosSalvos.map(video => (
                 <article key={video.id} style={{
@@ -1434,6 +1496,22 @@ export default function App({ userId } = {}) {
                     >
                       🗑️ Excluir
                     </button>
+                  </div>
+                </article>
+              ))}
+              {videosNuvem.map(video => (
+                <article key={`cloud-${video.id}`} style={{
+                  background: '#18223b', padding: 15, borderRadius: 12, marginBottom: 18
+                }}>
+                  <h3>{video.titulo}</h3>
+                  <p style={{ color: '#aab4d0' }}>Armazenado com segurança na nuvem · {new Date(video.data).toLocaleString('pt-BR')}</p>
+                  {urlsNuvem[video.id] && <video src={urlsNuvem[video.id]} controls style={{ width: '100%', borderRadius: 10 }} />}
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+                    {!urlsNuvem[video.id] ? (
+                      <button style={buttonStyle} onClick={() => abrirVideoNuvem(video)}>▶️ Abrir vídeo</button>
+                    ) : (
+                      <a href={urlsNuvem[video.id]} download={`${video.titulo}.mp4`} style={{ ...buttonStyle, textDecoration: 'none' }}>⬇️ Baixar MP4</a>
+                    )}
                   </div>
                 </article>
               ))}

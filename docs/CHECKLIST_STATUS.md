@@ -102,3 +102,34 @@ Branch desta revisão: `etapa-5/agentes-infra-fila-ollama` (derivada de `main` `
 - `☑` Branch informada (`etapa-5/agentes-infra-fila-ollama`).
 - `☑` Commits enviados e PR aberta para revisão (sem auto-merge).
 - `☑` Arquivos criados/alterados listados, comandos/resultados reais informados e pendências documentadas honestamente.
+
+## 13. Auditoria local de continuidade (2026-12-27)
+Snapshot do estado encontrado antes das implementações da seção 14.
+- `☑` Repositório público clonado; branch local de auditoria criada em `0248543` (head da PR #4). `main` permanece separado; nenhuma PR foi integrada nem alterada remotamente.
+- `☑` `node --check` passou em `server.js`, `render-service.js`, `agents/orchestrator.js`, `agents/registry.js` e `server/aiProviders.js`.
+- `☑` `npm run build` foi executado na etapa seguinte; a seção 14 registra o resultado atual.
+- `◐` A tabela `render_jobs` recebe atualizações via service role, mas a fila, as opções dos trabalhos e o executor estão em memória. Não há restauração/reagendamento ao iniciar; persistir metadados sozinho não torna a fila durável.
+- `◐` `/videos` é servido com `express.static(OUTPUT_DIR)` sem verificação de sessão por arquivo. `REQUIRE_AUTH_MEDIA` protege endpoints de geração, mas não restringe leitura dos arquivos estáticos; URLs de mídia não devem ser tratadas como privadas.
+- `◐` `videos_finais` armazena metadados, mas o caminho de render atual grava em `OUTPUT_DIR` e não envia MP4 ao Storage nem registra item de biblioteca. A retenção local pode apagar vídeos depois de sete dias.
+- `☐` Executar SQL no Supabase de produção, integrar o bucket privado, validar autenticação de mídia, recuperação de jobs, render MP4 real, provedores com credenciais, carga e dispositivos publicados — não feito nesta auditoria local.
+
+## 14. Continuação: segurança, fila e armazenamento (2026-12-27)
+- `◐` **Segurança:** removido o `express.static(OUTPUT_DIR)`. As rotas de mídia validam o Bearer token com Supabase e filtram os registros pelo `user_id`. O proxy privado valida o `storage_path` salvo contra usuário/job/UUID antes de chamar Storage com a chave exclusiva do servidor. `/videos/:arquivo` também exige autenticação e propriedade de job concluído; áudio temporário exige dono em memória. IndexedDB filtra e valida operações pelo `userId`.
+- `◐` **Fila persistente:** payload, tentativas e leases são persistidos em `render_jobs`. O RPC `claim_render_job` atualiza condicionalmente um único job disponível/expirado; no restart, jobs `em_fila` e `renderizando` são reconstruídos e todos passam novamente pelo claim. Render possui até três tentativas com backoff exponencial; timeout não repete, porque o renderer não confirma cancelamento da operação original.
+- `◐` **Biblioteca:** o MP4 é enviado em stream ao bucket privado `videos-finais`. Cada claim/finalização usa objeto imutável exclusivo, evitando que um worker antigo sobrescreva o upload do novo; o RPC `complete_render_job` grava metadados e conclui o job na mesma transação. As rotas autenticadas listam, abrem e baixam itens remotos; IndexedDB local permanece disponível.
+- `◐` O SQL de bucket privado, RLS e RPCs está preparado em `supabase/schema.sql`; não foi aplicado em produção.
+- `☑` `npm run build` passou; permanece aviso de chunks maiores que 500 kB.
+- `☑` Testes Node com Supabase/Storage simulados: 15 passaram, incluindo autenticação, isolamento, Range, claim recusado, token de fencing por claim, recuperação de backlog acima do limite normal, recuperação sem sobrescrita, backoff, upload/finalização, perda de lease, limpeza de token/lease em job terminal e biblioteca local.
+- `☑` Schema e RPCs testados em PGlite local efêmero: instalação do schema (com `CREATE EXTENSION pgcrypto` omitido porque PGlite não fornece essa extensão), claim concorrente, reclaim de lease expirado, rollback da transação de finalização, conclusão e validação de caminho passaram.
+- `☑` `node --check` e `git diff --check` passaram. Uma instalação limpa de npm e build em diretório temporário passaram com `--legacy-peer-deps`.
+- `◐` Não executado Docker de verdade (CLI indisponível), `npx remotion browser ensure`, render MP4 com Chromium/FFmpeg, upload em Storage real nem reinício contra Supabase real. Nenhum SQL foi executado em produção.
+- `☑` Alterações locais na branch `audit-pr4`; sem push, merge ou exclusão de branch.
+
+## 15. Segunda revisão técnica (2026-12-27)
+- `☑` Corrigido risco de colisão entre workers: caminho aleatório por finalização, persistido no registro, deixa uploads de workers antigos isolados.
+- `☑` Claim gera token de fencing novo por job, inclusive após reinício com o mesmo nome de worker; atualizações e conclusão exigem o token atual.
+- `☑` Corrigida reconciliação após resposta ambígua: só confirma sucesso quando job e registro da biblioteca apontam para o mesmo objeto.
+- `☑` Fortalecida transação SQL: comparação de worker trata `NULL` corretamente e falha com exceção/rollback se a atualização do job não afetar exatamente uma linha.
+- `☑` Restauração não para no limite de novos enqueues: todos os jobs já aceitos pelo banco são reconstruídos mesmo que o backlog exceda o limite local.
+- `☑` Proxy aceita somente objeto com caminho `UUID-do-usuário/job-ID/UUID-v4.mp4`, mantém autenticação/ownership, propaga Range e não revela URL assinada/pública.
+- `☐` Permanecem pendentes integração real no Supabase, validação de RLS/Storage no ambiente autorizado, Docker image build e teste de render real.

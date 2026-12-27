@@ -26,8 +26,8 @@ services:
         sync: false
       - key: ALLOWED_ORIGINS
         sync: false
-      - key: REQUIRE_AUTH_MEDIA
-        value: "true"
+      - key: SUPABASE_VIDEO_BUCKET
+        value: videos-finais
       - key: RENDER_CONCURRENCY
         value: "1"
       - key: MAX_RENDER_TIMEOUT_MS

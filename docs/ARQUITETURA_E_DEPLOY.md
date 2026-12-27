@@ -13,9 +13,7 @@ Este documento resume como publicar, configurar e operar o **Estúdio IA** com s
      - `agent_runs` (histórico dos 12 agentes; cliente só lê os próprios registros)
      - `render_jobs` (status/progresso da fila MP4; cliente só lê os próprios jobs)
      - `videos_finais` (metadados da biblioteca persistente de vídeos finais)
-3. **Storage (opcional para vídeos em nuvem):**
-   - Crie um bucket **privado** chamado `videos-finais`.
-   - Configure policy onde apenas o dono acessa a pasta `${auth.uid()}/...`.
+3. O SQL declara o bucket **privado** `videos-finais` e policies por pasta de usuário. O backend usa service role para upload e entrega MP4 por proxy autenticado; o frontend não recebe URL pública.
 4. **Recuperação de senha:**
    - Em *Authentication → URL Configuration*, adicione a URL publicada do frontend (Vercel) em *Redirect URLs*.
 
@@ -29,7 +27,7 @@ Configure no painel do Render:
 - `SUPABASE_SERVICE_ROLE_KEY` (**somente servidor, nunca no frontend**)
 - `AI_ENCRYPTION` (64 caracteres hexadecimais = 32 bytes para AES-256-GCM)
 - `ALLOWED_ORIGINS` (ex.: `https://est-dio-ia-green.vercel.app`)
-- `REQUIRE_AUTH_MEDIA=true`
+- `SUPABASE_VIDEO_BUCKET=videos-finais`
 - `RENDER_CONCURRENCY=1`
 - `MAX_RENDER_TIMEOUT_MS=600000`
 - `TEMP_MAX_AGE_MS=7200000` (áudios temporários TTS/testes: 2h)
@@ -61,24 +59,28 @@ O Estúdio IA agora possui o provedor `ollama` em `server/aiProviders.js`:
 
 ## 5. Fila de Renderização e Escala
 
-Endpoints disponíveis:
+Endpoints disponíveis (mídia e renderização exigem Bearer token validado pelo Supabase):
 
 - `POST /api/render/jobs` — enfileira renderização e devolve `202` + `job.id` imediatamente.
 - `GET /api/render/jobs/:id` — acompanha `status` (`em_fila`, `renderizando`, `concluido`, `erro`), `progresso` (0–100%), `videoUrl` e `metricas`.
 - `GET /api/render/jobs` — lista jobs do usuário.
 - `GET /api/render/metricas` — informa uso de memória (`rssMb`, `heapUsedMb`), uptime e tamanho da fila.
 - `POST /api/render` — mantido para compatibilidade síncrona.
+- `GET /api/videos` — lista metadados de MP4s do usuário autenticado.
+- `GET /api/videos/by-job/:id/content` — faz streaming do bucket privado após confirmar propriedade.
 
 ### Meta inicial de referência: até 50 vídeos curtos/dia
 
 Antes de anunciar capacidade ou "experiência ilimitada":
 1. Meça tempo médio, pico de RAM/CPU e tamanho do MP4 por vídeo usando `GET /api/render/metricas` e `render_jobs.metricas`.
 2. Execute teste de carga com 2–5 usuários simultâneos enfileirando jobs.
-3. Dimensione fila persistente (ex.: Redis/BullMQ ou worker dedicado) caso a fila em memória não baste.
-4. Garanta armazenamento persistente (volume ou Supabase Storage) para que vídeos finais sobrevivam a reinícios do servidor.
+3. A fila grava opções, progresso, tentativas e leases no Supabase. O claim atômico só reserva jobs em fila ou com lease expirada; após reiniciar, ambos os estados são restaurados e tentam o claim de novo. Atualizações de progresso renovam a lease (mínimo de 30 minutos; RPC limita a reserva inicial a 6 horas).
+4. MP4s concluídos são enviados ao bucket privado em um objeto UUID exclusivo por finalização. `complete_render_job` grava o caminho em `videos_finais` e conclui `render_jobs` na mesma transação; falha no banco pode deixar um objeto sem referência, mas não uma entrada de biblioteca marcada como concluída sem o registro do job.
 
 ## 6. Recuperação de Falhas e Backups
 
-- **Falha de banco/tabela ausente:** `/api/agentes/execucoes` e `render-service.js` funcionam com fallback em memória sem derrubar o servidor, registrando aviso nos logs até que `supabase/schema.sql` seja executado.
+- **Falha de banco/tabela ausente:** rotas de mídia falham fechadas. O servidor não inicia uma renderização sem persistir o job e reservar seu claim no Supabase.
+- **Tentativas de render:** até três tentativas com intervalos exponenciais de 1s e 2s. Timeout não repete automaticamente porque o renderer não confirma cancelamento da tentativa em andamento. Cada worker envia para um caminho Storage diferente, então um worker antigo não substitui o objeto final de outro.
+- **SQL:** o arquivo de schema está preparado, mas precisa ser revisado e aplicado manualmente no ambiente Supabase autorizado antes de publicar este fluxo.
 - **Falha transitória de IA:** o orquestrador (`agents/orchestrator.js`) executa tentativas com backoff (`AGENT_MAX_RETRIES`), timeout (`AGENT_TIMEOUT_MS`) e bloqueio rígido de orçamento (`MAX_AGENT_AI_CALLS`).
 - **Backups recomendados:** ativar backups diários do Supabase Postgres e política de retenção separada para áudios temporários (`.mp3`) e vídeos finais (`.mp4`).

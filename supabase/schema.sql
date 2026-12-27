@@ -185,6 +185,12 @@ create table if not exists public.render_jobs (
   tempo_render_ms integer,
   erro text,
   metricas jsonb not null default '{}'::jsonb,
+  render_data jsonb not null default '{}'::jsonb,
+  tentativas integer not null default 0 check (tentativas >= 0),
+  max_tentativas integer not null default 3 check (max_tentativas between 1 and 5),
+  proxima_tentativa_em timestamptz,
+  worker_id text,
+  lease_until timestamptz,
   criado_em timestamptz not null default now(),
   iniciado_em timestamptz,
   concluido_em timestamptz
@@ -215,6 +221,7 @@ create table if not exists public.videos_finais (
   user_id uuid not null references auth.users (id) on delete cascade,
   titulo text not null,
   storage_path text,
+  render_job_id text unique references public.render_jobs (id) on delete set null,
   tamanho_bytes bigint,
   duracao_segundos numeric,
   formato text not null default 'mp4',
@@ -222,6 +229,132 @@ create table if not exists public.videos_finais (
   criado_em timestamptz not null default now(),
   atualizado_em timestamptz not null default now()
 );
+
+-- Atualizações compatíveis para projetos que já executaram a versão anterior.
+alter table public.render_jobs
+  add column if not exists render_data jsonb not null default '{}'::jsonb,
+  add column if not exists tentativas integer not null default 0,
+  add column if not exists max_tentativas integer not null default 3,
+  add column if not exists proxima_tentativa_em timestamptz,
+  add column if not exists worker_id text,
+  add column if not exists lease_until timestamptz;
+alter table public.videos_finais
+  add column if not exists render_job_id text references public.render_jobs (id) on delete set null;
+create unique index if not exists idx_videos_finais_render_job
+  on public.videos_finais (render_job_id);
+
+-- Claims e finalização são definidos depois das tabelas/colunas que usam.
+drop function if exists public.claim_render_job(text, text);
+create or replace function public.claim_render_job(p_job_id text, p_worker_id text, p_lease_seconds integer)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare v_claimed text;
+begin
+  if p_job_id is null or p_worker_id is null or length(btrim(p_worker_id)) = 0 then
+    return false;
+  end if;
+  update public.render_jobs
+     set status = 'renderizando',
+         worker_id = p_worker_id,
+         lease_until = now() + make_interval(secs => least(greatest(coalesce(p_lease_seconds, 1800), 1800), 21600)),
+         iniciado_em = coalesce(iniciado_em, now()),
+         progresso = greatest(progresso, 1)
+   where id = p_job_id
+     and (status = 'em_fila' or (status = 'renderizando' and (lease_until is null or lease_until < now())))
+   returning id into v_claimed;
+  return v_claimed is not null;
+end;
+$$;
+revoke all on function public.claim_render_job(text, text, integer) from public, anon, authenticated;
+grant execute on function public.claim_render_job(text, text, integer) to service_role;
+
+-- Grava a entrada da biblioteca e fecha o job na mesma transação Postgres.
+create or replace function public.complete_render_job(
+  p_job_id text,
+  p_worker_id text,
+  p_user_id uuid,
+  p_storage_path text,
+  p_arquivo_nome text,
+  p_tamanho_bytes bigint,
+  p_duracao_segundos numeric,
+  p_tempo_render_ms integer,
+  p_metricas jsonb
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_user_id uuid;
+  v_titulo text;
+  v_status text;
+  v_worker_id text;
+  v_rows integer;
+begin
+  select user_id, titulo, status, worker_id
+    into v_user_id, v_titulo, v_status, v_worker_id
+    from public.render_jobs
+   where id = p_job_id
+   for update;
+  if not found or v_user_id is distinct from p_user_id then return false; end if;
+  if p_user_id is null
+     or p_job_id !~ '^job-[A-Za-z0-9_-]{1,120}$'
+     or p_storage_path is null
+     or p_storage_path !~ ('^' || p_user_id::text || '/' || p_job_id || '/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.mp4$') then
+    return false;
+  end if;
+  if v_status = 'concluido' then
+    return exists (
+      select 1 from public.videos_finais
+       where render_job_id = p_job_id and user_id = p_user_id and storage_path = p_storage_path
+    );
+  end if;
+  if v_status <> 'renderizando' or v_worker_id is distinct from p_worker_id then return false; end if;
+
+  insert into public.videos_finais (
+    user_id, titulo, storage_path, render_job_id, tamanho_bytes,
+    duracao_segundos, formato, origem
+  ) values (
+    v_user_id, v_titulo, p_storage_path, p_job_id, p_tamanho_bytes,
+    p_duracao_segundos, 'mp4', 'servidor'
+  )
+  on conflict (render_job_id) do update set
+    titulo = excluded.titulo,
+    storage_path = excluded.storage_path,
+    tamanho_bytes = excluded.tamanho_bytes,
+    duracao_segundos = excluded.duracao_segundos,
+    atualizado_em = now()
+  where public.videos_finais.user_id = v_user_id;
+  get diagnostics v_rows = row_count;
+  if v_rows = 0 then return false; end if;
+
+  update public.render_jobs
+     set status = 'concluido',
+         progresso = 100,
+         video_url = '/api/videos/by-job/' || p_job_id || '/content',
+         arquivo_nome = p_arquivo_nome,
+         tamanho_bytes = p_tamanho_bytes,
+         duracao_segundos = p_duracao_segundos,
+         tempo_render_ms = p_tempo_render_ms,
+         metricas = coalesce(p_metricas, '{}'::jsonb),
+         erro = null,
+         concluido_em = now(),
+         worker_id = null,
+         lease_until = null
+   where id = p_job_id and user_id = v_user_id and worker_id = p_worker_id;
+  get diagnostics v_rows = row_count;
+  if v_rows <> 1 then
+    raise exception using errcode = '40001', message = 'O job perdeu a reserva durante a finalização.';
+  end if;
+  return true;
+end;
+$$;
+revoke all on function public.complete_render_job(text, text, uuid, text, text, bigint, numeric, integer, jsonb) from public, anon, authenticated;
+grant execute on function public.complete_render_job(text, text, uuid, text, text, bigint, numeric, integer, jsonb) to service_role;
 
 create index if not exists idx_videos_finais_user_criado
   on public.videos_finais (user_id, criado_em desc);
@@ -239,27 +372,26 @@ create policy "videos_finais_select_own"
   to authenticated
   using (auth.uid() = user_id);
 
+-- Escrita de metadados da biblioteca somente pelo backend service_role.
 drop policy if exists "videos_finais_insert_own" on public.videos_finais;
-create policy "videos_finais_insert_own"
-  on public.videos_finais for insert
-  to authenticated
-  with check (auth.uid() = user_id);
-
 drop policy if exists "videos_finais_update_own" on public.videos_finais;
-create policy "videos_finais_update_own"
-  on public.videos_finais for update
-  to authenticated
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
-
 drop policy if exists "videos_finais_delete_own" on public.videos_finais;
-create policy "videos_finais_delete_own"
-  on public.videos_finais for delete
-  to authenticated
-  using (auth.uid() = user_id);
 
 -- ============================================================================
--- NOTA SOBRE STORAGE (configurar manualmente no painel do Supabase):
--- Crie um bucket PRIVADO chamado 'videos-finais' e policies onde a pasta raiz
--- seja o UUID do usuário: (storage.foldername(name))[1] = auth.uid()::text
+-- BUCKET PRIVADO. O backend usa service_role somente depois de validar o dono;
+-- clientes não recebem URLs públicas nem acessam diretamente o bucket.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('videos-finais', 'videos-finais', false, 2147483648, array['video/mp4'])
+on conflict (id) do update set public = false;
+
+drop policy if exists "videos_finais_storage_select_own" on storage.objects;
+create policy "videos_finais_storage_select_own"
+  on storage.objects for select to authenticated
+  using (bucket_id = 'videos-finais' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- Somente leitura direta no Storage para a pasta própria; o fluxo do app usa
+-- proxy autenticado e gravação service_role. Não permitir escrita do cliente.
+drop policy if exists "videos_finais_storage_insert_own" on storage.objects;
+drop policy if exists "videos_finais_storage_update_own" on storage.objects;
+drop policy if exists "videos_finais_storage_delete_own" on storage.objects;
 -- ============================================================================

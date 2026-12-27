@@ -3,16 +3,19 @@ import cors from 'cors';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
+import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 import { EdgeTTS } from 'node-edge-tts';
+import { createRenderPersistence } from './server/renderPersistence.js';
 import {
   renderVideo,
   enfileirarRender,
   obterJobRender,
   listarJobsRender,
   obterStatusFila,
-  obterDiretorioSaida
+  obterDiretorioSaida,
+  restaurarJobsRender
 } from './render-service.js';
 import {
   PROVEDORES_IDS,
@@ -43,7 +46,13 @@ const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
   .map(item => item.trim())
   .filter(Boolean);
 
-const REQUIRE_AUTH_MEDIA = process.env.REQUIRE_AUTH_MEDIA === 'true';
+const VIDEO_BUCKET = process.env.SUPABASE_VIDEO_BUCKET || 'videos-finais';
+const RENDER_WORKER_ID = process.env.RENDER_WORKER_ID || crypto.randomUUID();
+const RENDER_LEASE_MS = Math.max(
+  30 * 60 * 1000,
+  (Math.max(30000, Number(process.env.MAX_RENDER_TIMEOUT_MS) || 600000)) + 20 * 60 * 1000
+);
+const temporaryMediaOwners = new Map();
 const TEMP_MAX_AGE_MS = Math.max(
   60 * 1000,
   Number(process.env.TEMP_MAX_AGE_MS) || 2 * 60 * 60 * 1000
@@ -84,6 +93,20 @@ const supabaseAdmin =
         }
       )
     : null;
+
+const {
+  persistirJobRender,
+  claimRenderJob,
+  finalizarRenderPersistente
+} = createRenderPersistence({
+  supabase: supabaseAdmin,
+  supabaseUrl: process.env.SUPABASE_URL || '',
+  serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+  videoBucket: VIDEO_BUCKET,
+  outputDir: OUTPUT_DIR,
+  workerId: RENDER_WORKER_ID,
+  leaseMs: RENDER_LEASE_MS
+});
 
 // PROVEDORES PERMITIDOS (FONTE ÚNICA EM server/aiProviders.js)
 const PROVEDORES_IA = PROVEDORES_IDS;
@@ -133,11 +156,8 @@ async function exigirUsuario(req, res, next) {
   }
 }
 
-// AUTENTICAÇÃO OPCIONAL (TRANSICAO) PARA ROTAS DE MÍDIA
+// Autenticação obrigatória para voz, jobs e mídia privada.
 function exigirUsuarioMidia(req, res, next) {
-  if (!REQUIRE_AUTH_MEDIA) {
-    return next();
-  }
   return exigirUsuario(req, res, next);
 }
 
@@ -197,31 +217,6 @@ async function persistirExecucaoAgente(registro) {
   const { error } = await supabaseAdmin.from('agent_runs').upsert(registro);
   if (error) {
     console.warn('agent_runs ainda não disponível no Supabase:', error.message);
-  }
-}
-
-// PERSISTÊNCIA OPCIONAL DE JOBS DE RENDER NO SUPABASE
-async function persistirJobRender(job) {
-  if (!supabaseAdmin || !job?.id) return;
-  const { error } = await supabaseAdmin.from('render_jobs').upsert({
-    id: job.id,
-    user_id: job.userId || null,
-    titulo: job.titulo || 'Meu vídeo',
-    status: job.status,
-    progresso: job.progresso || 0,
-    video_url: job.videoUrl || null,
-    arquivo_nome: job.fileName || null,
-    tamanho_bytes: job.tamanhoBytes || null,
-    duracao_segundos: job.duracaoSegundos || null,
-    tempo_render_ms: job.tempoRenderMs || null,
-    erro: job.erro || null,
-    metricas: job.metricas || {},
-    criado_em: job.criadoEm,
-    iniciado_em: job.iniciadoEm,
-    concluido_em: job.concluidoEm
-  });
-  if (error) {
-    console.warn('render_jobs ainda não disponível no Supabase:', error.message);
   }
 }
 
@@ -338,7 +333,7 @@ app.get('/api/status', (req, res) => {
       )
     ),
     corsRestrito: ALLOWED_ORIGINS.length > 0,
-    authVozRenderAtiva: REQUIRE_AUTH_MEDIA,
+    authVozRenderAtiva: true,
     ollamaConfigurado: ollama.configurado,
     ollamaModeloPadrao: ollama.configurado ? ollama.modeloPadrao : null,
     totalAgentes: listarAgentesPublico().length,
@@ -916,6 +911,7 @@ app.get('/api/testar-voz', exigirUsuarioMidia, async (req, res) => {
 
     const nomeArquivo = `teste-voz-${Date.now()}.mp3`;
     const caminhoArquivo = path.join(OUTPUT_DIR, nomeArquivo);
+    temporaryMediaOwners.set(nomeArquivo, req.usuarioId);
 
     const tts = new EdgeTTS({
       voice: 'pt-BR-FranciscaNeural',
@@ -987,6 +983,7 @@ app.post('/api/voz', exigirUsuarioMidia, async (req, res) => {
       OUTPUT_DIR,
       nomeArquivo
     );
+    temporaryMediaOwners.set(nomeArquivo, req.usuarioId);
 
     const tts = new EdgeTTS({
       voice: vozEscolhida,
@@ -1051,7 +1048,9 @@ app.post('/api/render', exigirUsuarioMidia, async (req, res) => {
         : []
     }, {
       userId: req.usuarioId || null,
-      onUpdate: persistirJobRender
+      onUpdate: persistirJobRender,
+      onClaim: claimRenderJob,
+      onFinalize: finalizarRenderPersistente
     });
 
     return res.json({
@@ -1076,7 +1075,7 @@ app.post('/api/render', exigirUsuarioMidia, async (req, res) => {
 });
 
 // === FILA ASSÍNCRONA DE RENDERIZAÇÃO E MÉTRICAS ===
-app.post('/api/render/jobs', exigirUsuarioMidia, (req, res) => {
+app.post('/api/render/jobs', exigirUsuarioMidia, async (req, res) => {
   try {
     const {
       title,
@@ -1093,7 +1092,7 @@ app.post('/api/render/jobs', exigirUsuarioMidia, (req, res) => {
       Math.max(1, Number(durationInSeconds) || 10)
     );
 
-    const { job } = enfileirarRender(
+    const { job } = await enfileirarRender(
       {
         title: title || 'Meu vídeo',
         background: background || '#101a35',
@@ -1105,7 +1104,9 @@ app.post('/api/render/jobs', exigirUsuarioMidia, (req, res) => {
       },
       {
         userId: req.usuarioId || null,
-        onUpdate: persistirJobRender
+        onUpdate: persistirJobRender,
+        onClaim: claimRenderJob,
+        onFinalize: finalizarRenderPersistente
       }
     );
 
@@ -1122,15 +1123,46 @@ app.post('/api/render/jobs', exigirUsuarioMidia, (req, res) => {
   }
 });
 
-app.get('/api/render/jobs', exigirUsuarioMidia, (req, res) => {
-  return res.json({
-    sucesso: true,
-    jobs: listarJobsRender(req.usuarioId || null)
-  });
+function mapearJobRenderPersistido(item) {
+  return {
+    id: item.id,
+    userId: item.user_id,
+    titulo: item.titulo,
+    status: item.status,
+    progresso: item.progresso,
+    videoUrl: item.video_url,
+    fileName: item.arquivo_nome,
+    tamanhoBytes: item.tamanho_bytes,
+    duracaoSegundos: item.duracao_segundos,
+    tempoRenderMs: item.tempo_render_ms,
+    erro: item.erro,
+    tentativas: item.tentativas || 0,
+    maxTentativas: item.max_tentativas || 3,
+    metricas: item.metricas || {},
+    criadoEm: item.criado_em,
+    iniciadoEm: item.iniciado_em,
+    concluidoEm: item.concluido_em
+  };
+}
+
+app.get('/api/render/jobs', exigirUsuarioMidia, async (req, res) => {
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin.from('render_jobs')
+      .select('id,user_id,titulo,status,progresso,video_url,arquivo_nome,tamanho_bytes,duracao_segundos,tempo_render_ms,erro,tentativas,max_tentativas,metricas,criado_em,iniciado_em,concluido_em')
+      .eq('user_id', req.usuarioId).order('criado_em', { ascending: false }).limit(30);
+    if (!error) return res.json({ sucesso: true, jobs: (data || []).map(mapearJobRenderPersistido) });
+  }
+  return res.json({ sucesso: true, jobs: listarJobsRender(req.usuarioId || null) });
 });
 
-app.get('/api/render/jobs/:id', exigirUsuarioMidia, (req, res) => {
-  const job = obterJobRender(req.params.id, req.usuarioId || null);
+app.get('/api/render/jobs/:id', exigirUsuarioMidia, async (req, res) => {
+  let job = obterJobRender(req.params.id, req.usuarioId || null);
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin.from('render_jobs')
+      .select('id,user_id,titulo,status,progresso,video_url,arquivo_nome,tamanho_bytes,duracao_segundos,tempo_render_ms,erro,tentativas,max_tentativas,metricas,criado_em,iniciado_em,concluido_em')
+      .eq('id', req.params.id).eq('user_id', req.usuarioId).maybeSingle();
+    if (!error && data) job = mapearJobRenderPersistido(data);
+  }
   if (!job) {
     return res.status(404).json({
       sucesso: false,
@@ -1279,11 +1311,73 @@ app.get('/api/agentes/execucoes', exigirUsuario, async (req, res) => {
   }
 });
 
-// ARQUIVOS DE VÍDEO
-app.use(
-  '/videos',
-  express.static(OUTPUT_DIR)
-);
+// Biblioteca e entrega autenticada: nunca expor OUTPUT_DIR com express.static.
+app.get('/api/videos', exigirUsuario, async (req, res) => {
+  if (!supabaseAdmin) return res.status(503).json({ sucesso: false, mensagem: 'Biblioteca em nuvem indisponível.' });
+  const { data, error } = await supabaseAdmin.from('videos_finais')
+    .select('id, titulo, tamanho_bytes, duracao_segundos, formato, criado_em, render_job_id')
+    .eq('user_id', req.usuarioId).order('criado_em', { ascending: false }).limit(100);
+  if (error) return res.status(500).json({ sucesso: false, mensagem: 'Não foi possível listar seus vídeos.' });
+  return res.json({ sucesso: true, videos: data || [] });
+});
+
+app.get('/api/videos/by-job/:jobId/content', exigirUsuario, async (req, res) => {
+  if (!supabaseAdmin) return res.status(503).json({ sucesso: false, mensagem: 'Armazenamento persistente indisponível.' });
+  if (!/^job-[a-zA-Z0-9_-]{1,120}$/.test(req.params.jobId)) return res.status(404).json({ sucesso: false, mensagem: 'Vídeo não encontrado.' });
+  const { data: video, error } = await supabaseAdmin.from('videos_finais')
+    .select('id,storage_path').eq('user_id', req.usuarioId)
+    .eq('render_job_id', req.params.jobId).maybeSingle();
+  if (error || !video?.id || typeof video.storage_path !== 'string') return res.status(404).json({ sucesso: false, mensagem: 'Vídeo não encontrado.' });
+  // O caminho vem do registro confirmado do próprio usuário e precisa seguir
+  // o formato imutável emitido pelo worker; rejeite qualquer caminho adulterado.
+  const partesStorage = video.storage_path.split('/');
+  const nomeObjeto = partesStorage[2] || '';
+  if (partesStorage.length !== 3 || partesStorage[0] !== req.usuarioId || partesStorage[1] !== req.params.jobId || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.mp4$/.test(nomeObjeto)) {
+    return res.status(404).json({ sucesso: false, mensagem: 'Vídeo não encontrado.' });
+  }
+  const storagePath = video.storage_path;
+  const storageUrl = `${process.env.SUPABASE_URL.replace(/\/$/, '')}/storage/v1/object/${encodeURIComponent(VIDEO_BUCKET)}/${storagePath.split('/').map(encodeURIComponent).join('/')}`;
+  const headers = {
+    apikey: process.env.SUPABASE_SERVICE_ROLE_KEY,
+    Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`
+  };
+  if (req.headers.range) headers.Range = req.headers.range;
+  let upstream;
+  try {
+    upstream = await fetch(storageUrl, { headers });
+  } catch {
+    return res.status(502).json({ sucesso: false, mensagem: 'Não foi possível abrir o vídeo.' });
+  }
+  if ((!upstream.ok && upstream.status !== 416) || (upstream.status !== 416 && !upstream.body)) {
+    return res.status(502).json({ sucesso: false, mensagem: 'Não foi possível abrir o vídeo.' });
+  }
+  res.status(upstream.status);
+  res.setHeader('Content-Type', 'video/mp4');
+  res.setHeader('Cache-Control', 'private, no-store');
+  for (const header of ['content-length', 'content-range', 'accept-ranges']) {
+    if (upstream.headers.has(header)) res.setHeader(header, upstream.headers.get(header));
+  }
+  if (upstream.status === 416) return res.end();
+  return Readable.fromWeb(upstream.body).pipe(res);
+});
+
+// Compatibilidade para os antigos URLs /videos/<arquivo>: exige token e dono do job.
+app.get('/videos/:fileName', exigirUsuario, async (req, res) => {
+  const fileName = path.basename(req.params.fileName);
+  if (fileName.endsWith('.mp3') && temporaryMediaOwners.get(fileName) === req.usuarioId) {
+    const audioPath = path.join(OUTPUT_DIR, fileName);
+    try { await fs.access(audioPath); return res.sendFile(audioPath); }
+    catch { temporaryMediaOwners.delete(fileName); return res.status(410).end(); }
+  }
+  if (!supabaseAdmin) return res.status(404).end();
+  const { data, error } = await supabaseAdmin.from('render_jobs').select('id')
+    .eq('user_id', req.usuarioId).eq('arquivo_nome', fileName)
+    .eq('status', 'concluido').maybeSingle();
+  if (error || !data) return res.status(404).end();
+  const localPath = path.join(OUTPUT_DIR, fileName);
+  try { await fs.access(localPath); return res.sendFile(localPath); }
+  catch { return res.status(410).json({ sucesso: false, mensagem: 'Arquivo local expirou; use a biblioteca persistente.' }); }
+});
 
 // ARQUIVOS DO APLICATIVO
 app.use(
@@ -1303,9 +1397,28 @@ app.get('*', (req, res) => {
 limparArquivosAntigos();
 setInterval(limparArquivosAntigos, 30 * 60 * 1000).unref();
 
-// INICIAR SERVIDOR
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(
-    `Estúdio IA funcionando na porta ${PORT}`
-  );
+// Recupera jobs que ficaram em fila ou renderizando após reinício.
+async function recuperarFilaPersistida() {
+  if (!supabaseAdmin) return;
+  try {
+    const { data, error } = await supabaseAdmin.from('render_jobs')
+      .select('id,user_id,status,render_data,tentativas,max_tentativas')
+      .in('status', ['em_fila', 'renderizando'])
+      .order('criado_em', { ascending: true });
+    if (error) throw error;
+    const ids = await restaurarJobsRender(data || [], {
+      onUpdate: persistirJobRender,
+      onClaim: claimRenderJob,
+      onFinalize: finalizarRenderPersistente
+    });
+    console.log(`Fila persistida recuperada: ${ids.length} job(s).`);
+  } catch (erro) {
+    console.error('Falha ao recuperar fila persistida:', erro.message);
+  }
+}
+
+recuperarFilaPersistida().finally(() => {
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Estúdio IA funcionando na porta ${PORT}`);
+  });
 });
