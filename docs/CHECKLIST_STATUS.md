@@ -150,3 +150,14 @@ Snapshot do estado encontrado antes das implementações da seção 14.
 - `☐` Backup lógico externo verificável ainda não existe. O usuário foi orientado a criá-lo com a conexão segura do botão `Connect`, sem enviar senha ou arquivo pelo chat.
 - `☐` `supabase/schema.sql` não foi executado. Não houve alteração de tabelas, funções, RLS, Storage ou dados.
 - `☐` Testes reais de backend, fila, upload, biblioteca e recuperação continuam pendentes até existir backup externo e acesso operacional seguro ao banco.
+
+## 18. Execução e verificação do schema no Supabase (2026-12-27)
+- `☑` Backup lógico externo foi criado e validado pelo usuário antes da execução: `estudio-ia-before-schema.dump`, 354 KB, leitura do catálogo confirmada com `pg_restore --list`.
+- `☑` O projeto correto foi confirmado no painel (`gerador de video`, vinculado a `pradootavio77-boop/Est-dio-ia`, status `Healthy`). Nenhuma credencial foi copiada para o repositório ou para o chat.
+- `☑` `supabase/schema.sql` foi executado uma vez no SQL Editor do projeto de produção autorizado. Resultado exibido pelo painel: `Success. No rows returned`.
+- `☑` A consulta inicial acidental contendo texto de shell falhou antes de qualquer alteração; ela foi descartada e não produziu mutação. O schema correto foi executado em uma aba nova, sem repetir a aplicação.
+- `☑` Verificação somente leitura confirmou os seis objetos de tabela (`personagens`, `projetos`, `ai_connections`, `agent_runs`, `render_jobs`, `videos_finais`), RLS habilitado nas seis tabelas, as 12 políticas esperadas e o bucket privado `videos-finais`.
+- `☑` Verificação somente leitura confirmou as assinaturas `claim_render_job(text,text,integer)` e `complete_render_job(text,text,uuid,text,text,bigint,numeric,integer,jsonb)`, ambas `security_definer=true`, executáveis por `service_role` e não executáveis por `authenticated`.
+- `☑` O falso negativo observado em uma consulta auxiliar veio da expressão de diagnóstico usada (não da ausência das funções); a consulta posterior por `pg_proc` e privilégios confirmou as funções e permissões corretas. Uma consulta auxiliar com `oid` não qualificado também falhou sem alterar dados.
+- `◐` A conexão SQL/Storage do projeto foi validada pelo painel, mas não há endpoint de backend publicado nem variáveis secretas disponíveis nesta sessão para exercitar o servidor real sem expor credenciais.
+- `◐` Persistem pendentes o smoke test operacional com usuário autenticado, upload/download de um MP4 real, recuperação da fila após reinício e listagem remota da biblioteca. Não foram inseridos dados de teste nem arquivos em produção.
