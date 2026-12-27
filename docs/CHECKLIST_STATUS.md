@@ -133,3 +133,11 @@ Snapshot do estado encontrado antes das implementações da seção 14.
 - `☑` Restauração não para no limite de novos enqueues: todos os jobs já aceitos pelo banco são reconstruídos mesmo que o backlog exceda o limite local.
 - `☑` Proxy aceita somente objeto com caminho `UUID-do-usuário/job-ID/UUID-v4.mp4`, mantém autenticação/ownership, propaga Range e não revela URL assinada/pública.
 - `☐` Permanecem pendentes integração real no Supabase, validação de RLS/Storage no ambiente autorizado, Docker image build e teste de render real.
+
+## 16. Verificação de envio e plano de staging (2026-12-27)
+- `☑` `502e6ce420d3dfa6078e4c859a92b15e400e1c1d` existe como objeto commit, é HEAD de `audit-pr4`, passa `git show --check` e tem como pai o commit remoto `0248543db45afbee6732ecba3329bbf52cd8780a` da branch da PR #4.
+- `☑` A branch local estava limpa antes desta atualização. O remoto não tem `refs/heads/audit-pr4`.
+- `◐` `git push -u origin audit-pr4` foi tentado sem force; falhou antes de enviar por falta de credenciais (`could not read Username for 'https://github.com'`). Nenhuma referência remota foi criada ou alterada. `gh`, helper Git e token de ambiente não estão disponíveis nesta sessão.
+- `☑` Roteiro de staging, variáveis e verificações de upload/download/autenticação/retomada descritos em [`VALIDACAO_SUPABASE_STORAGE.md`](VALIDACAO_SUPABASE_STORAGE.md).
+- `☑` Não houve SQL, gravação, alteração de configuração nem outra mutação em Supabase; não houve contratação, merge ou exclusão de branch.
+- `☐` Próxima ação para enviar: autenticar GitHub neste ambiente com o credential helper ou uma chave SSH autorizada; depois fazer push normal de `audit-pr4`. Não enviar token/chave pelo chat.
