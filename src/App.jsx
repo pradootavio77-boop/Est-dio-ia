@@ -148,7 +148,7 @@ export default function App({ userId } = {}) {
 
   async function carregarVideos() {
     try {
-      const lista = await listarVideos();
+      const lista = await listarVideos(userId);
       setVideosSalvos(lista);
     } catch (erro) {
       console.error(erro);
@@ -168,6 +168,7 @@ export default function App({ userId } = {}) {
       const blob = await resposta.blob();
 
       await salvarVideo({
+        userId,
         titulo: titulo || 'Meu vídeo',
         blob,
         data: new Date().toISOString()
@@ -720,13 +721,26 @@ export default function App({ userId } = {}) {
         setMensagem('Vídeo na fila de renderização do servidor...');
 
         const inicioPoll = Date.now();
+        let falhasSeguidas = 0;
         while (Date.now() - inicioPoll < 12 * 60 * 1000) {
           await new Promise(resolve => setTimeout(resolve, 2000));
 
-          const respStatus = await fetch(`${baseRender}/api/render/jobs/${encodeURIComponent(jobId)}`, {
-            headers: tokenRender ? { Authorization: `Bearer ${tokenRender}` } : {}
-          });
-          const dadosStatus = await respStatus.json();
+          let respStatus;
+          let dadosStatus;
+          try {
+            respStatus = await fetch(`${baseRender}/api/render/jobs/${encodeURIComponent(jobId)}`, {
+              headers: tokenRender ? { Authorization: `Bearer ${tokenRender}` } : {}
+            });
+            if (respStatus.status >= 500) throw new Error('Servidor indisponível.');
+            dadosStatus = await respStatus.json();
+            falhasSeguidas = 0;
+          } catch (erroRede) {
+            // Tolera cerca de 90s de reinício do servidor: o job continua na fila.
+            falhasSeguidas += 1;
+            if (falhasSeguidas >= 45) throw erroRede;
+            setMensagem('Servidor reiniciando ou sem conexão. Tentando novamente...');
+            continue;
+          }
           if (!respStatus.ok || !dadosStatus.sucesso || !dadosStatus.job) {
             throw new Error(dadosStatus.mensagem || 'Falha ao consultar progresso da renderização.');
           }

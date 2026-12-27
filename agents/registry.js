@@ -38,8 +38,8 @@ export const AGENTES = [
     papel: 'Criação e consistência dos personagens',
     descricao:
       'Analisa os personagens fornecidos, verifica presença nos diálogos e produz diretrizes de consistência visual (paleta, roupas, traços e expressões).',
-    modoExecucao: 'ia_texto_ou_local',
-    statusImplementacao: 'ativo_hibrido',
+    modoExecucao: 'local_deterministico',
+    statusImplementacao: 'ativo_local',
     requerIA: false,
     podeRodarEmParalelo: true,
     dependencias: ['script'],
@@ -53,8 +53,8 @@ export const AGENTES = [
     papel: 'Criação dos cenários e ambientes',
     descricao:
       'Define ambientes, paleta de cores de fundo, elementos de cena e coerência espacial entre cenas consecutivas.',
-    modoExecucao: 'ia_texto_ou_local',
-    statusImplementacao: 'ativo_hibrido',
+    modoExecucao: 'local_deterministico',
+    statusImplementacao: 'ativo_local',
     requerIA: false,
     podeRodarEmParalelo: true,
     dependencias: ['script'],
@@ -83,8 +83,8 @@ export const AGENTES = [
     papel: 'Identidade visual, fotografia, iluminação e enquadramento',
     descricao:
       'Consolida direção de fotografia, contraste, iluminação, estilo visual (2D, 3D, realista, documentário) e prompts prontos para geração de imagens.',
-    modoExecucao: 'ia_texto_ou_local',
-    statusImplementacao: 'ativo_hibrido',
+    modoExecucao: 'local_deterministico',
+    statusImplementacao: 'ativo_local',
     requerIA: false,
     podeRodarEmParalelo: true,
     dependencias: ['avatar', 'mundo', 'cinema'],

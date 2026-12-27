@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
     "start": "node server.js",
+    "test": "node --test tests/*.test.mjs",
     "render": "remotion render src/remotion.jsx EstudioIA out/video.mp4"
   },
   "dependencies": {

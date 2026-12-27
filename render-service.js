@@ -1,8 +1,10 @@
 import { bundle } from '@remotion/bundler';
-import { renderMedia, selectComposition } from '@remotion/renderer';
+import { renderMedia, selectComposition, makeCancelSignal } from '@remotion/renderer';
 import crypto from 'node:crypto';
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { criarArmazemJobs } from './server/jobStore.js';
 
 const ENTRY = './src/remotion.jsx';
 const DEFAULT_OUTPUT_DIR = process.env.OUTPUT_DIR || './out';
@@ -10,6 +12,21 @@ const RENDER_CONCURRENCY = Math.max(1, Number(process.env.RENDER_CONCURRENCY) ||
 const RENDER_MAX_QUEUE = Math.max(1, Number(process.env.RENDER_MAX_QUEUE) || 10);
 const MAX_RENDER_TIMEOUT_MS = Math.max(30000, Number(process.env.MAX_RENDER_TIMEOUT_MS) || 600000);
 const MAX_JOBS_MEMORIA = 100;
+const MAX_TENTATIVAS = Math.max(1, Number(process.env.RENDER_MAX_ATTEMPTS) || 2);
+const ESPERA_CANCELAMENTO_MS = 30000;
+
+const armazem = criarArmazemJobs(path.resolve(process.env.JOBS_DIR || './data/jobs'));
+
+// Falha ao gravar em disco não derruba a renderização: apenas registra o aviso.
+function gravarSeguro(acao) {
+  try {
+    acao();
+    return true;
+  } catch (erro) {
+    console.warn('Fila: não foi possível gravar em disco:', erro.message);
+    return false;
+  }
+}
 
 let serveUrlPromise = null;
 let filaRenderizacao = Promise.resolve();
@@ -74,25 +91,45 @@ function podarJobsAntigos() {
     if (jobs.size <= MAX_JOBS_MEMORIA) break;
     if (job.status === 'concluido' || job.status === 'erro') {
       jobs.delete(job.id);
+      gravarSeguro(() => armazem.remover(job.id));
     }
   }
 }
 
-async function executarComTimeout(promise, timeoutMs) {
+// No tempo limite, cancela de fato o renderMedia e espera ele encerrar antes de
+// liberar a fila (senão duas renderizações disputariam a memória).
+async function executarComTimeout(executar, timeoutMs) {
+  const { cancelSignal, cancel } = makeCancelSignal();
+  const controle = { cancelado: false };
+  const tarefa = executar({ cancelSignal, controle });
   let timer;
+
+  const limite = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      controle.cancelado = true;
+      reject(
+        new Error(
+          `A renderização ultrapassou o limite de tempo (${Math.round(timeoutMs / 1000)}s). Tente um vídeo mais curto ou aumente os recursos do servidor.`
+        )
+      );
+      cancel();
+    }, timeoutMs);
+  });
+
   try {
-    return await Promise.race([
-      promise,
-      new Promise((_, reject) => {
-        timer = setTimeout(() => {
-          reject(
-            new Error(
-              `A renderização ultrapassou o limite de tempo (${Math.round(timeoutMs / 1000)}s). Tente um vídeo mais curto ou aumente os recursos do servidor.`
-            )
-          );
-        }, timeoutMs);
-      })
-    ]);
+    return await Promise.race([tarefa, limite]);
+  } catch (erro) {
+    if (controle.cancelado) {
+      let espera;
+      await Promise.race([
+        tarefa.catch(() => {}),
+        new Promise(resolve => {
+          espera = setTimeout(resolve, ESPERA_CANCELAMENTO_MS);
+        })
+      ]);
+      clearTimeout(espera);
+    }
+    throw erro;
   } finally {
     clearTimeout(timer);
   }
@@ -106,7 +143,9 @@ async function renderizarVideo({
   scenes = [],
   sceneDurations = [],
   audioClips = [],
-  onProgress = null
+  onProgress = null,
+  cancelSignal,
+  controle
 }) {
   const outputDir = obterDiretorioSaida();
   await fs.mkdir(outputDir, { recursive: true });
@@ -151,7 +190,12 @@ async function renderizarVideo({
   const memoriaAntes = capturarUsoMemoria();
   const inicio = Date.now();
 
+  if (controle?.cancelado) {
+    throw new Error('Renderização cancelada.');
+  }
+
   await renderMedia({
+    cancelSignal,
     composition: {
       ...composition,
       durationInFrames
@@ -168,6 +212,10 @@ async function renderizarVideo({
         onProgress(pct);
       }
     }
+  }).catch(async erro => {
+    // Remove o MP4 incompleto criado por esta própria renderização.
+    await fs.rm(outputLocation, { force: true });
+    throw erro;
   });
 
   const stat = await fs.stat(outputLocation);
@@ -228,7 +276,87 @@ export function listarJobsRender(userId = null) {
     .map(sanitizarJobPublico);
 }
 
-export function enfileirarRender(opcoes, { userId = null, onUpdate = null } = {}) {
+// Envia as atualizações uma de cada vez: um progresso atrasado nunca
+// sobrescreve o status final no banco.
+function criarNotificador(job, onUpdate) {
+  let cadeia = Promise.resolve();
+  return () => {
+    if (typeof onUpdate !== 'function') return;
+    const foto = sanitizarJobPublico(job);
+    cadeia = cadeia.then(() => onUpdate(foto)).catch(() => {});
+  };
+}
+
+function agendar(job, opcoes, { onUpdate, persistir }) {
+  const notificar = criarNotificador(job, onUpdate);
+  const salvar = () => {
+    if (persistir) gravarSeguro(() => armazem.salvarEstado(job));
+  };
+  const encerrar = () => {
+    job.concluidoEm = new Date().toISOString();
+    salvar();
+    if (persistir) gravarSeguro(() => armazem.removerPayload(job.id));
+    notificar();
+  };
+
+  notificar();
+
+  const execucao = filaRenderizacao.then(async () => {
+    jobsAtivos += 1;
+    job.status = 'renderizando';
+    job.tentativas += 1;
+    job.iniciadoEm = new Date().toISOString();
+    job.progresso = 1;
+    // Gravado ANTES de renderizar: se o processo cair, a tentativa já conta.
+    salvar();
+    notificar();
+
+    try {
+      const resultado = await executarComTimeout(
+        ({ cancelSignal, controle }) =>
+          renderizarVideo({
+            ...opcoes,
+            cancelSignal,
+            controle,
+            onProgress: pct => {
+              if (!controle.cancelado && pct !== job.progresso) {
+                job.progresso = pct;
+                notificar();
+              }
+            }
+          }),
+        MAX_RENDER_TIMEOUT_MS
+      );
+
+      job.status = 'concluido';
+      job.progresso = 100;
+      job.fileName = resultado.fileName;
+      job.videoUrl = `/videos/${resultado.fileName}`;
+      job.tamanhoBytes = resultado.tamanhoBytes;
+      job.duracaoSegundos = resultado.duracaoSegundos;
+      job.tempoRenderMs = resultado.tempoRenderMs;
+      job.metricas = resultado.metricas;
+      encerrar();
+
+      return resultado;
+    } catch (erro) {
+      job.status = 'erro';
+      job.erro = erro.message || 'Falha desconhecida ao renderizar o vídeo.';
+      encerrar();
+      throw erro;
+    } finally {
+      jobsAtivos = Math.max(0, jobsAtivos - 1);
+    }
+  });
+
+  filaRenderizacao = execucao.catch(() => {});
+  return execucao;
+}
+
+export function enfileirarRender(
+  opcoes,
+  { userId = null, onUpdate = null, persistir = true } = {}
+) {
   const pendentes = Array.from(jobs.values()).filter(
     j => j.status === 'em_fila' || j.status === 'renderizando'
   ).length;
@@ -248,6 +376,7 @@ export function enfileirarRender(opcoes, { userId = null, onUpdate = null } = {}
     titulo: String(opcoes.title || 'Meu vídeo'),
     status: 'em_fila',
     progresso: 0,
+    tentativas: 0,
     videoUrl: null,
     fileName: null,
     tamanhoBytes: null,
@@ -263,61 +392,15 @@ export function enfileirarRender(opcoes, { userId = null, onUpdate = null } = {}
   };
 
   jobs.set(jobId, job);
+  if (persistir) {
+    gravarSeguro(() => {
+      armazem.salvarPayload(jobId, opcoes);
+      armazem.salvarEstado(job);
+    });
+  }
   podarJobsAntigos();
 
-  const notificar = () => {
-    if (typeof onUpdate === 'function') {
-      Promise.resolve(onUpdate(sanitizarJobPublico(job))).catch(() => {});
-    }
-  };
-
-  notificar();
-
-  const execucao = filaRenderizacao.then(async () => {
-    jobsAtivos += 1;
-    job.status = 'renderizando';
-    job.iniciadoEm = new Date().toISOString();
-    job.progresso = 1;
-    notificar();
-
-    try {
-      const resultado = await executarComTimeout(
-        renderizarVideo({
-          ...opcoes,
-          onProgress: pct => {
-            if (pct !== job.progresso) {
-              job.progresso = pct;
-              notificar();
-            }
-          }
-        }),
-        MAX_RENDER_TIMEOUT_MS
-      );
-
-      job.status = 'concluido';
-      job.progresso = 100;
-      job.fileName = resultado.fileName;
-      job.videoUrl = `/videos/${resultado.fileName}`;
-      job.tamanhoBytes = resultado.tamanhoBytes;
-      job.duracaoSegundos = resultado.duracaoSegundos;
-      job.tempoRenderMs = resultado.tempoRenderMs;
-      job.metricas = resultado.metricas;
-      job.concluidoEm = new Date().toISOString();
-      notificar();
-
-      return resultado;
-    } catch (erro) {
-      job.status = 'erro';
-      job.erro = erro.message || 'Falha desconhecida ao renderizar o vídeo.';
-      job.concluidoEm = new Date().toISOString();
-      notificar();
-      throw erro;
-    } finally {
-      jobsAtivos = Math.max(0, jobsAtivos - 1);
-    }
-  });
-
-  filaRenderizacao = execucao.catch(() => {});
+  const execucao = agendar(job, opcoes, { onUpdate, persistir });
 
   return {
     job: sanitizarJobPublico(job),
@@ -325,8 +408,64 @@ export function enfileirarRender(opcoes, { userId = null, onUpdate = null } = {}
   };
 }
 
-// Mantido compatível com chamadas síncronas existentes em /api/render
+// Chamado na inicialização: recupera o histórico e retoma o que ficou pendente.
+export function restaurarFila({ onUpdate = null } = {}) {
+  const resumo = { retomados: 0, falhos: 0, historico: 0 };
+  const salvos = armazem
+    .listarEstados()
+    .sort((a, b) => new Date(a.criadoEm) - new Date(b.criadoEm));
+
+  for (const job of salvos) {
+    if (jobs.has(job.id)) continue;
+    jobs.set(job.id, job);
+
+    if (job.status === 'concluido' || job.status === 'erro') {
+      const sumiu =
+        job.status === 'concluido' &&
+        job.fileName &&
+        !existsSync(path.join(obterDiretorioSaida(), path.basename(job.fileName)));
+
+      if (sumiu) {
+        job.status = 'erro';
+        job.erro = 'O arquivo deste vídeo não está mais no servidor. Gere novamente.';
+        job.videoUrl = null;
+        gravarSeguro(() => armazem.salvarEstado(job));
+      }
+      resumo.historico += 1;
+      continue;
+    }
+
+    const opcoes = armazem.lerPayload(job.id);
+    job.tentativas = Number(job.tentativas) || 0;
+
+    // Evita laço infinito quando a própria renderização derruba o servidor.
+    if (!opcoes || job.tentativas >= MAX_TENTATIVAS) {
+      job.status = 'erro';
+      job.erro = 'A renderização foi interrompida pelo servidor e não pôde ser retomada.';
+      job.concluidoEm = new Date().toISOString();
+      gravarSeguro(() => {
+        armazem.salvarEstado(job);
+        armazem.removerPayload(job.id);
+      });
+      criarNotificador(job, onUpdate)();
+      resumo.falhos += 1;
+      continue;
+    }
+
+    job.status = 'em_fila';
+    job.progresso = 0;
+    gravarSeguro(() => armazem.salvarEstado(job));
+    agendar(job, opcoes, { onUpdate, persistir: true }).catch(() => {});
+    resumo.retomados += 1;
+  }
+
+  podarJobsAntigos();
+  return resumo;
+}
+
+// Mantido compatível com chamadas síncronas existentes em /api/render.
+// Não é persistido: se o servidor reiniciar, o cliente perde a conexão.
 export function renderVideo(opcoes, meta = {}) {
-  const { promise } = enfileirarRender(opcoes, meta);
+  const { promise } = enfileirarRender(opcoes, { ...meta, persistir: false });
   return promise;
 }

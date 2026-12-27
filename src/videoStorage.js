@@ -20,7 +20,9 @@ function abrirBanco() {
   });
 }
 
-export async function listarVideos() {
+// Cada conta vê os próprios vídeos. Vídeos salvos antes desta separação não têm
+// dono registrado e continuam visíveis, para ninguém perder o que já criou.
+export async function listarVideos(userId) {
   const db = await abrirBanco();
 
   return new Promise((resolve, reject) => {
@@ -29,9 +31,9 @@ export async function listarVideos() {
 
     request.onsuccess = () => {
       resolve(
-        request.result.sort(
-          (a, b) => new Date(b.data) - new Date(a.data)
-        )
+        request.result
+          .filter(video => !video.userId || video.userId === userId)
+          .sort((a, b) => new Date(b.data) - new Date(a.data))
       );
       db.close();
     };

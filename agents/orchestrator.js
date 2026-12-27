@@ -182,15 +182,16 @@ async function executarComTimeoutERetry(fn, { timeoutMs = 90000, maxRetries = 2 
   let ultimaFalha = null;
 
   for (let tentativa = 1; tentativa <= maxRetries + 1; tentativa++) {
+    let timer;
     try {
       const resultado = await Promise.race([
         fn(tentativa),
-        new Promise((_, reject) =>
-          setTimeout(
+        new Promise((_, reject) => {
+          timer = setTimeout(
             () => reject(new Error(`Tempo limite excedido (${Math.round(timeoutMs / 1000)}s).`)),
             timeoutMs
-          )
-        )
+          );
+        })
       ]);
       return { resultado, tentativas: tentativa };
     } catch (erro) {
@@ -208,6 +209,8 @@ async function executarComTimeoutERetry(fn, { timeoutMs = 90000, maxRetries = 2 
       }
 
       await new Promise(resolve => setTimeout(resolve, 400 * tentativa));
+    } finally {
+      clearTimeout(timer);
     }
   }
 

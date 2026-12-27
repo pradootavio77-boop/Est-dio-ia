@@ -35,16 +35,16 @@ Branch desta revisão: `etapa-5/agentes-infra-fila-ollama` (derivada de `main` `
 - `☑` Atlas — coordenador central (`agents/registry.js` + `agents/orchestrator.js`).
 - `☑` Script — roteiros, diálogos e estrutura narrativa (`ativo_hibrido`).
 - `☑` Cinema — direção cinematográfica e storyboard (`ativo_hibrido`).
-- `☑` Avatar — consistência dos personagens (`ativo_hibrido`).
-- `☑` Mundo — cenários e ambientes (`ativo_hibrido`).
-- `☑` Vision — identidade visual, iluminação, enquadramento e prompts (`ativo_hibrido`).
+- `◐` Avatar — consistência dos personagens: funciona com regras locais (`ativo_local`); **não chama IA**.
+- `◐` Mundo — cenários e ambientes: funciona com regras locais (`ativo_local`); **não chama IA**.
+- `◐` Vision — identidade visual e prompts: funciona com regras locais (`ativo_local`); **não chama IA**.
 - `☑` Voice — preparação de trechos TTS e estimativa de duração (`ativo_local`).
 - `◐` Sonic — música e efeitos sonoros (`parcial_planejamento`: sugere trilha e cues de SFX, mas **não** sintetiza música externa ainda).
 - `☑` Motion — animações, ações e movimentos de câmera (`ativo_local`).
 - `☑` Editor — montagem, timeline e consolidação (`ativo_local`).
 - `☑` Legenda — SRT/VTT sincronizado e checagem de acessibilidade CPS (`ativo_local`).
 - `☑` Guardião — auditoria estrutural, erros, avisos e nota (`ativo_local`).
-- `☑` Agentes executam tarefas reais, trocam resultados estruturados, Atlas seleciona apenas os necessários, ondas independentes rodam em paralelo (`Promise.allSettled`).
+- `◐` Agentes rodam em ondas e trocam resultados (testado em `tests/agentes.test.mjs`), mas só Script e Cinema podem chamar IA; os outros 10 são regras locais. Pelo app, só o Script chama IA (a tela não envia `enriquecerComIA`).
 - `☑` Histórico, registro de erros, tentativas (`retry`), timeout e controle de limites (`MAX_AGENT_AI_CALLS`) testados em Node.
 
 ## 4. Personagens, cenários e animação
@@ -75,7 +75,8 @@ Branch desta revisão: `etapa-5/agentes-infra-fila-ollama` (derivada de `main` `
 - `☐` Validar deploy publicado no Render (considerar upgrade do `plan: free`) e na Vercel.
 
 ## 8. Renderização, biblioteca e armazenamento
-- `☑` Fila assíncrona de renderização com progresso real, timeout, métricas e limite de fila (`render-service.js`, `/api/render/jobs`, `/api/render/jobs/:id`, `/api/render/metricas`).
+- `◐` Fila assíncrona com progresso, limite e cancelamento real no tempo limite — testada com dublê do Remotion; falta renderização real.
+- `◐` Fila retomada após reinício (`server/jobStore.js`, máx. 2 tentativas) — testada matando o processo. **Não sobrevive** a novo deploy ou recriação da instância em disco efêmero (Render free).
 - `☑` Retenção separada para áudios temporários (`.mp3`, 2h) e vídeos finais (`.mp4`, 7 dias) em `server.js`.
 - `☑` Biblioteca local (`videoStorage.js`/IndexedDB) lista, abre, baixa, renomeia e exclui vídeos finais.
 - `◐` Persistência de vídeos após reinício do servidor — tabela `videos_finais` criada no SQL e documentação do bucket `videos-finais` pronta; upload automático para Supabase Storage/volume persistente ainda não ligado no backend.
@@ -86,10 +87,10 @@ Branch desta revisão: `etapa-5/agentes-infra-fila-ollama` (derivada de `main` `
 - `☐` Teste de carga multiusuário e validação da meta de 50 vídeos curtos/dia (requer servidor publicado com recursos adequados).
 
 ## 10. Testes e lançamento
-- `☑` Build do frontend (`npm run build`) executado sem erros (`1.50s`).
+- `◐` Build do frontend: passou na revisão anterior; nesta revisão só foi possível checar sintaxe e imports com esbuild (sem acesso ao npm).
 - `☑` Sintaxe de todos os arquivos JS de backend verificada (`node --check`).
 - `☑` Backend inicia e endpoints principais respondem em teste local HTTP (`/api/status`, `/api/agentes`, `/api/agentes/plano`, `/api/legendas`, `/api/render/metricas`, `/api/ia/provedores`, bloqueio sem auth em `/api/agentes/executar` e `/api/render/jobs`).
-- `☑` Testes unitários do registro dos 12 agentes, legendas SRT/VTT/CPS, orquestrador local, retry em IA simulada, bloqueio por orçamento (`maxChamadasIA`) e contrato do Ollama.
+- `☑` `npm test` (10 testes: fila/reinício, tempo limite, regras de mídia, agentes) executado em Node 22 com Remotion substituído por dublê.
 - `☐` Testes reais com Supabase, provedores de IA com chaves válidas, renderização MP4 real com FFmpeg/Chromium, biblioteca pós-reinício, carga e validação no celular/computador publicados.
 
 ## 11. Estado conhecido antes da próxima revisão
@@ -102,3 +103,20 @@ Branch desta revisão: `etapa-5/agentes-infra-fila-ollama` (derivada de `main` `
 - `☑` Branch informada (`etapa-5/agentes-infra-fila-ollama`).
 - `☑` Commits enviados e PR aberta para revisão (sem auto-merge).
 - `☑` Arquivos criados/alterados listados, comandos/resultados reais informados e pendências documentadas honestamente.
+
+## 13. Revisão de 2026-12-27 — branch `correcoes/fila-seguranca-biblioteca` (base: PR #4)
+
+Corrigido:
+- `☑` "Meus vídeos" separado por conta (testado em Chromium). Vídeos antigos, sem dono, seguem visíveis a todas as contas do mesmo aparelho.
+- `◐` Renderização no servidor só aceita mídia `data:` ou arquivos do próprio `/videos`; cores só em hexadecimal (testado sem renderização real).
+- `◐` Ordem das atualizações do job no banco preservada (testado sem Supabase real).
+- `☑` Temporizador dos agentes que não era encerrado (suíte caiu de 90 s para menos de 1 s).
+
+Pendente:
+- `☐` Fila durável no Supabase (precisa de coluna nova e SQL em produção, com autorização).
+- `☐` MP4 final permanente por usuário no Supabase Storage.
+- `☐` `/videos` ainda é público para quem tiver o endereço do arquivo.
+- `☐` Fixar versões (`latest` em vite/react/three) e gerar `package-lock.json`.
+- `☐` Música e efeitos reais, motores de imagem/vídeo, sincronização labial.
+- `☐` Teste no celular e no computador com o site publicado.
+- Ollama: a PR #4 já o inclui; decidir se deve ser desativado.

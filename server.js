@@ -12,8 +12,10 @@ import {
   obterJobRender,
   listarJobsRender,
   obterStatusFila,
-  obterDiretorioSaida
+  obterDiretorioSaida,
+  restaurarFila
 } from './render-service.js';
+import { prepararOpcoesRender } from './server/mediaPolicy.js';
 import {
   PROVEDORES_IDS,
   listarCatalogoPublico,
@@ -1018,41 +1020,13 @@ app.post('/api/voz', exigirUsuarioMidia, async (req, res) => {
 });// GERAÇÃO DE VÍDEO
 app.post('/api/render', exigirUsuarioMidia, async (req, res) => {
   try {
-    const {
-      title,
-      background,
-      durationInSeconds,
-      characters,
-      scenes,
-      sceneDurations,
-      audioClips
-    } = req.body || {};
-
-    const duracao = Math.min(
-      1800,
-      Math.max(1, Number(durationInSeconds) || 10)
+    const resultado = await renderVideo(
+      prepararOpcoesRender(req.body || {}, { porta: PORT }),
+      {
+        userId: req.usuarioId || null,
+        onUpdate: persistirJobRender
+      }
     );
-
-    const resultado = await renderVideo({
-      title: title || 'Meu vídeo',
-      background: background || '#101a35',
-      durationInSeconds: duracao,
-      characters: Array.isArray(characters)
-        ? characters
-        : [],
-      scenes: Array.isArray(scenes)
-        ? scenes
-        : [],
-      sceneDurations: Array.isArray(sceneDurations)
-        ? sceneDurations
-        : [],
-      audioClips: Array.isArray(audioClips)
-        ? audioClips
-        : []
-    }, {
-      userId: req.usuarioId || null,
-      onUpdate: persistirJobRender
-    });
 
     return res.json({
       sucesso: true,
@@ -1078,31 +1052,8 @@ app.post('/api/render', exigirUsuarioMidia, async (req, res) => {
 // === FILA ASSÍNCRONA DE RENDERIZAÇÃO E MÉTRICAS ===
 app.post('/api/render/jobs', exigirUsuarioMidia, (req, res) => {
   try {
-    const {
-      title,
-      background,
-      durationInSeconds,
-      characters,
-      scenes,
-      sceneDurations,
-      audioClips
-    } = req.body || {};
-
-    const duracao = Math.min(
-      1800,
-      Math.max(1, Number(durationInSeconds) || 10)
-    );
-
     const { job } = enfileirarRender(
-      {
-        title: title || 'Meu vídeo',
-        background: background || '#101a35',
-        durationInSeconds: duracao,
-        characters: Array.isArray(characters) ? characters : [],
-        scenes: Array.isArray(scenes) ? scenes : [],
-        sceneDurations: Array.isArray(sceneDurations) ? sceneDurations : [],
-        audioClips: Array.isArray(audioClips) ? audioClips : []
-      },
+      prepararOpcoesRender(req.body || {}, { porta: PORT }),
       {
         userId: req.usuarioId || null,
         onUpdate: persistirJobRender
@@ -1307,5 +1258,11 @@ setInterval(limparArquivosAntigos, 30 * 60 * 1000).unref();
 app.listen(PORT, '0.0.0.0', () => {
   console.log(
     `Estúdio IA funcionando na porta ${PORT}`
+  );
+
+  // Só depois de escutar: os áudios dos jobs retomados são lidos deste servidor.
+  const fila = restaurarFila({ onUpdate: persistirJobRender });
+  console.log(
+    `Fila restaurada: ${fila.retomados} retomado(s), ${fila.falhos} falho(s), ${fila.historico} no histórico.`
   );
 });
