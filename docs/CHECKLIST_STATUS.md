@@ -141,3 +141,12 @@ Snapshot do estado encontrado antes das implementações da seção 14.
 - `☑` Roteiro de staging, variáveis e verificações de upload/download/autenticação/retomada descritos em [`VALIDACAO_SUPABASE_STORAGE.md`](VALIDACAO_SUPABASE_STORAGE.md).
 - `☑` Não houve SQL, gravação, alteração de configuração nem outra mutação em Supabase; não houve contratação, merge ou exclusão de branch.
 - `☐` Próxima ação para enviar: autenticar GitHub neste ambiente com o credential helper ou uma chave SSH autorizada; depois fazer push normal de `audit-pr4`. Não enviar token/chave pelo chat.
+
+## 17. Pré-execução Supabase de produção (2026-12-27)
+- `☑` Branch confirmada: `audit-pr4`, alinhada a `origin/audit-pr4`, sem alterações de código pendentes antes desta atualização.
+- `☑` Projeto confirmado no dashboard por vínculo ao repositório: `gerador de video` / `pradootavio77-boop/Est-dio-ia`; status mostrado pelo painel: `Healthy`.
+- `☑` URL do projeto foi conferida no painel e não foi gravada em arquivo nem exposta em log do projeto.
+- `◐` O projeto está no Free Plan e o painel informa que backups do projeto não estão incluídos; a área de Backups mostra `No backups`.
+- `☐` Backup lógico externo verificável ainda não existe. O usuário foi orientado a criá-lo com a conexão segura do botão `Connect`, sem enviar senha ou arquivo pelo chat.
+- `☐` `supabase/schema.sql` não foi executado. Não houve alteração de tabelas, funções, RLS, Storage ou dados.
+- `☐` Testes reais de backend, fila, upload, biblioteca e recuperação continuam pendentes até existir backup externo e acesso operacional seguro ao banco.
