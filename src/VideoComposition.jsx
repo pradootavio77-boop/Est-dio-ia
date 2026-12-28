@@ -95,6 +95,76 @@ function Character({ character, frame, index, sceneFrame, action, talking }) {
   );
 
   const is3D = character.style === '3D';
+  const tilt = running
+    ? Math.sin(frame / 4 + index) * 6
+    : walking
+      ? Math.sin(frame / 6 + index) * 3
+      : action === 'apontar'
+        ? -4
+        : action === 'reagir'
+          ? Math.sin(frame / 5 + index) * 4
+          : speaking
+            ? Math.sin(frame / 6 + index) * 2.5
+            : Math.sin(frame / 20 + index) * 1.2;
+
+  const scaleTalk = speaking ? 1.03 + Math.abs(Math.sin(frame * 0.45)) * 0.025 : 1;
+
+  if (character.image) {
+    return (
+      <div style={{
+        textAlign: 'center',
+        color: 'white',
+        width: 340,
+        flexShrink: 0,
+        transform: `translateY(${bounce + entrance}px) rotate(${tilt}deg) scale(${scaleTalk})`,
+        transformOrigin: 'bottom center'
+      }}>
+        <div style={{
+          position: 'relative',
+          height: 410,
+          display: 'flex',
+          alignItems: 'flex-end',
+          justifyContent: 'center'
+        }}>
+          <div style={{
+            position: 'absolute',
+            bottom: 8,
+            width: 190,
+            height: 22,
+            borderRadius: '50%',
+            background: 'rgba(0,0,0,0.42)',
+            filter: 'blur(6px)'
+          }} />
+          <Img
+            src={character.image}
+            style={{
+              maxWidth: '100%',
+              maxHeight: 400,
+              objectFit: 'contain',
+              borderRadius: 18,
+              boxShadow: speaking
+                ? `0 0 28px ${character.accentColor || '#7547ff'}`
+                : '0 14px 30px rgba(0,0,0,0.45)',
+              position: 'relative',
+              zIndex: 1
+            }}
+          />
+        </div>
+
+        <h2 style={{
+          fontSize: 30,
+          margin: '10px 0 0',
+          textShadow: '0 3px 8px #000'
+        }}>
+          {character.name}
+        </h2>
+
+        <p style={{ opacity: .85, fontSize: 17, margin: '4px 0 0' }}>
+          {character.style} • {character.outfit}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div style={{
