@@ -78,7 +78,7 @@ test('backend inicia, expõe status, 12 agentes e respostas JSON protegidas', as
   assert.equal(agentesJson.total, 12);
   assert.equal(agentesJson.agentes.length, 12);
 
-  for (const rota of ['/api/nao-existe', '/api/videos', '/api/render/jobs', '/videos/arquivo.mp4']) {
+  for (const rota of ['/api/nao-existe', '/api/videos', '/api/render/jobs', '/api/render/jobs/job-teste', '/api/testar-voz', '/api/agentes/execucoes', '/videos/arquivo.mp4']) {
     const resp = await fetch(`${base}${rota}`);
     assert.match(resp.headers.get('content-type') || '', /application\/json/, rota);
     if (rota === '/api/nao-existe') {
@@ -89,6 +89,14 @@ test('backend inicia, expõe status, 12 agentes e respostas JSON protegidas', as
     const json = await resp.json();
     assert.equal(json.sucesso, false);
   }
+
+  const vozSemToken = await fetch(`${base}/api/voz`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ texto: 'teste' })
+  });
+  assert.equal(vozSemToken.status, 401);
+  assert.equal((await vozSemToken.json()).sucesso, false);
 });
 
 test('CORS restringe origens configuradas e responde JSON quando recusa', async t => {

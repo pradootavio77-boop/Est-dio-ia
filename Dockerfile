@@ -20,9 +20,13 @@ WORKDIR /app
 
 COPY package*.json ./
 
-RUN npm install --legacy-peer-deps
+RUN npm ci --legacy-peer-deps
 
 COPY . .
+
+# Usa o Chromium já instalado na imagem em vez de baixar o Chrome Headless Shell
+# durante o build. render-service.js repassa esse caminho ao Remotion.
+ENV REMOTION_BROWSER_EXECUTABLE=/usr/bin/chromium
 
 # Variáveis públicas incorporadas ao bundle do frontend no momento do build.
 # Nunca passe aqui segredos (service role, AI_ENCRYPTION etc.).
@@ -34,8 +38,6 @@ ENV VITE_SUPABASE_URL=$VITE_SUPABASE_URL \
     VITE_VOICE_API_URL=$VITE_VOICE_API_URL
 
 RUN npm run build
-
-RUN npx remotion browser ensure
 
 RUN mkdir -p out
 

@@ -4,6 +4,7 @@ import path from 'node:path';
 
 const ENTRY = './src/remotion.jsx';
 const DEFAULT_OUTPUT_DIR = process.env.OUTPUT_DIR || './out';
+const BROWSER_EXECUTABLE = process.env.REMOTION_BROWSER_EXECUTABLE || null;
 const RENDER_CONCURRENCY = Math.max(1, Number(process.env.RENDER_CONCURRENCY) || 1);
 const RENDER_MAX_QUEUE = Math.max(1, Number(process.env.RENDER_MAX_QUEUE) || 10);
 const MAX_RENDER_TIMEOUT_MS = Math.max(30000, Number(process.env.MAX_RENDER_TIMEOUT_MS) || 600000);
@@ -181,11 +182,18 @@ async function renderizarVideo({
     audioClips
   };
 
+  // Permite usar um Chromium instalado no sistema (container/imagem própria)
+  // em vez de baixar o Chrome Headless Shell a cada build.
+  const opcoesNavegador = BROWSER_EXECUTABLE
+    ? { browserExecutable: BROWSER_EXECUTABLE }
+    : {};
+
   if (controle?.cancelado) throw new Error('Renderização cancelada.');
   const composition = await selectComposition({
     serveUrl,
     id: 'EstudioIA',
-    inputProps
+    inputProps,
+    ...opcoesNavegador
   });
   if (controle?.cancelado) throw new Error('Renderização cancelada.');
 
@@ -227,6 +235,7 @@ async function renderizarVideo({
     audioCodec: 'aac',
     outputLocation,
     inputProps,
+    ...opcoesNavegador,
     concurrency: RENDER_CONCURRENCY,
     onProgress: info => {
       if (typeof onProgress === 'function') {

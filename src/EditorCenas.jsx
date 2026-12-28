@@ -1,4 +1,12 @@
 import React, { useState } from 'react';
+import {
+  DURACAO_MAXIMA_CENA,
+  DURACAO_MINIMA_CENA,
+  DURACAO_PADRAO_CENA,
+  limitarDuracao,
+  moverItem,
+  normalizarDuracoes
+} from './sceneUtils.js';
 
 export default function EditorCenas({
   cenas = [],
@@ -181,22 +189,11 @@ export default function EditorCenas({
 
     if (destino < 0 || destino >= cenas.length) return;
 
-    const novasCenas = [...cenas];
-    const temporaria = novasCenas[indice];
-
-    novasCenas[indice] = novasCenas[destino];
-    novasCenas[destino] = temporaria;
-
-    onChange(novasCenas);
+    onChange(moverItem(cenas, indice, direcao));
 
     if (onDurationsChange) {
-      const novasDuracoes = [...sceneDurations];
-      const duracaoTemporaria = novasDuracoes[indice];
-
-      novasDuracoes[indice] = novasDuracoes[destino];
-      novasDuracoes[destino] = duracaoTemporaria;
-
-      onDurationsChange(novasDuracoes);
+      const duracoesAtuais = normalizarDuracoes(sceneDurations, cenas.length);
+      onDurationsChange(moverItem(duracoesAtuais, indice, direcao));
     }
   }
 
@@ -211,19 +208,27 @@ export default function EditorCenas({
     onChange(cenas.filter((_, i) => i !== indice));
 
     if (onDurationsChange) {
-      onDurationsChange(
-        sceneDurations.filter((_, i) => i !== indice)
-      );
+      const duracoesAtuais = normalizarDuracoes(sceneDurations, cenas.length);
+      onDurationsChange(duracoesAtuais.filter((_, i) => i !== indice));
     }
   }
 
   function adicionarCena() {
+    const sufixo = typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
     const novaCena = {
-      id: `cena-${Date.now()}`,
+      id: `cena-${sufixo}`,
       name: `Cena ${cenas.length + 1}`,
       description: '',
       dialogue: '',
       action: 'parado',
+      camera: 'zoom_in',
+      transicao: 'fade',
+      legendaCustom: '',
+      notaAudio: '',
+      durationInSeconds: DURACAO_PADRAO_CENA,
       background: '#172554',
       imageData: '',
       imageSource: ''
@@ -232,20 +237,20 @@ export default function EditorCenas({
     onChange([...cenas, novaCena]);
 
     if (onDurationsChange) {
-      onDurationsChange([...sceneDurations, 5]);
+      onDurationsChange(
+        normalizarDuracoes(
+          [...sceneDurations, DURACAO_PADRAO_CENA],
+          cenas.length + 1
+        )
+      );
     }
   }
 
   function alterarDuracao(indice, valor) {
     if (!onDurationsChange) return;
 
-    const novasDuracoes = [...sceneDurations];
-
-    while (novasDuracoes.length < cenas.length) {
-      novasDuracoes.push(5);
-    }
-
-    novasDuracoes[indice] = Math.max(1, Number(valor) || 1);
+    const novasDuracoes = normalizarDuracoes(sceneDurations, cenas.length);
+    novasDuracoes[indice] = limitarDuracao(valor, DURACAO_PADRAO_CENA);
 
     onDurationsChange(novasDuracoes);
   }
@@ -536,9 +541,9 @@ export default function EditorCenas({
           <label>Duração da cena em segundos</label>
           <input
             type="number"
-            min="1"
-            max="300"
-            value={sceneDurations[indice] || 5}
+            min={DURACAO_MINIMA_CENA}
+            max={DURACAO_MAXIMA_CENA}
+            value={sceneDurations[indice] || DURACAO_PADRAO_CENA}
             onChange={e =>
               alterarDuracao(indice, e.target.value)
             }

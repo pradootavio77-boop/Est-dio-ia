@@ -14,7 +14,7 @@ export const AGENTES = [
     requerIA: false,
     podeRodarEmParalelo: false,
     dependencias: [],
-    saidasEsperadas: ['plano', 'ondasParalelas', 'agentesSelecionados', 'agentesIgnorados'],
+    saidasEsperadas: ['agentesSelecionados', 'agentesIgnorados', 'ondasParalelas', 'resumoOndas'],
     systemPrompt: ''
   },
   {
@@ -97,8 +97,8 @@ export const AGENTES = [
     nome: 'Voice',
     papel: 'Vozes, diálogos e narração',
     descricao:
-      'Prepara trechos de fala/narração respeitando limite do EdgeTTS (pt-BR-FranciscaNeural / pt-BR-AntonioNeural), estima duração e mapeia quem fala em cada cena.',
-    modoExecucao: 'local_integrado_tts',
+      'Planeja e divide a narração em trechos prontos para o EdgeTTS (limite de 900 caracteres, vozes pt-BR-FranciscaNeural / pt-BR-AntonioNeural) e estima a duração; a síntese do áudio acontece em POST /api/voz.',
+    modoExecucao: 'local_planejamento_tts',
     statusImplementacao: 'ativo_local',
     requerIA: false,
     podeRodarEmParalelo: true,

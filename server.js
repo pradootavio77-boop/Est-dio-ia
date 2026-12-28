@@ -9,6 +9,7 @@ import { createClient } from '@supabase/supabase-js';
 import { EdgeTTS } from 'node-edge-tts';
 import { createRenderPersistence } from './server/renderPersistence.js';
 import { prepararOpcoesRender, resolverMidiasParaRender } from './server/mediaPolicy.js';
+import { removerMidiaTemporaria } from './server/tempMedia.js';
 import {
   renderVideo,
   enfileirarRender,
@@ -742,6 +743,7 @@ app.post(
       const {
         roteiro,
         genero = 'Aventura',
+        estiloVisual = '2D animado',
         personagens = [],
         quantidadeCenas = 5,
         provedor = 'gemini',
@@ -818,6 +820,9 @@ REGRAS:
 
 GÊNERO:
 ${genero}
+
+ESTILO VISUAL:
+${String(estiloVisual || '2D animado').slice(0, 80)}
 
 PERSONAGENS DISPONÍVEIS:
 ${JSON.stringify(nomesPersonagens)}
@@ -926,10 +931,11 @@ background deve ser uma cor hexadecimal.
 
 // TESTE DE VOZ
 app.get('/api/testar-voz', exigirUsuarioMidia, async (req, res) => {
+  let nomeArquivo = '';
   try {
     await fs.mkdir(OUTPUT_DIR, { recursive: true });
 
-    const nomeArquivo = `teste-voz-${Date.now()}.mp3`;
+    nomeArquivo = `teste-voz-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp3`;
     const caminhoArquivo = path.join(OUTPUT_DIR, nomeArquivo);
     temporaryMediaOwners.set(nomeArquivo, req.usuarioId);
 
@@ -947,6 +953,13 @@ app.get('/api/testar-voz', exigirUsuarioMidia, async (req, res) => {
     return res.sendFile(caminhoArquivo);
 
   } catch (erro) {
+    if (nomeArquivo) {
+      await removerMidiaTemporaria({
+        outputDir: OUTPUT_DIR,
+        temporaryMediaOwners,
+        nomeArquivo
+      });
+    }
     console.error('Erro no teste de voz:', erro);
 
     return res.status(500).send(
@@ -1026,7 +1039,13 @@ app.post('/api/voz', exigirUsuarioMidia, async (req, res) => {
     });
 
   } catch (erro) {
-    if (nomeArquivo) temporaryMediaOwners.delete(nomeArquivo);
+    if (nomeArquivo) {
+      await removerMidiaTemporaria({
+        outputDir: OUTPUT_DIR,
+        temporaryMediaOwners,
+        nomeArquivo
+      });
+    }
     console.error('Erro ao gerar voz:', erro);
 
     return res.status(500).json({

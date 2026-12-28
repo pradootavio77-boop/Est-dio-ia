@@ -368,7 +368,9 @@ export async function executarPipelineAgentes({
         contexto.outputs.script = {
           origem: 'cenas_existentes',
           title: contexto.title,
-          totalCenas: contexto.scenes.length
+          genero: contexto.genero,
+          totalCenas: contexto.scenes.length,
+          scenes: contexto.scenes
         };
         return {
           modo: 'local',
@@ -413,7 +415,9 @@ Responda SOMENTE JSON válido:
           origem: `ia:${resposta.provedor}`,
           modelo: resposta.modelo,
           title: contexto.title,
-          totalCenas: contexto.scenes.length
+          genero: contexto.genero,
+          totalCenas: contexto.scenes.length,
+          scenes: contexto.scenes
         };
 
         return {
@@ -431,7 +435,9 @@ Responda SOMENTE JSON válido:
       contexto.outputs.script = {
         origem: 'estruturador_local',
         title: contexto.title,
-        totalCenas: contexto.scenes.length
+        genero: contexto.genero,
+        totalCenas: contexto.scenes.length,
+        scenes: contexto.scenes
       };
 
       return {
@@ -443,7 +449,7 @@ Responda SOMENTE JSON válido:
     },
 
     async avatar() {
-      const fichas = contexto.personagens.map(p => ({
+      const fichasBase = contexto.personagens.map(p => ({
         nome: p.name,
         estilo: p.style || estiloVisual,
         tracosFixos: [p.description, p.hair ? `Cabelo ${p.hair}` : '', p.outfit ? `Roupa ${p.outfit}` : '']
@@ -464,16 +470,72 @@ Responda SOMENTE JSON válido:
         };
       });
 
-      contexto.outputs.avatar = { fichasConsistencia: fichas, elencoPorCena };
+      if (usarIA && fichasBase.length) {
+        const instrucao = `
+Refine as fichas de consistência visual dos personagens abaixo para o estilo "${estiloVisual}" e gênero "${genero}".
+Mantenha exatamente os nomes informados.
+Personagens:
+${JSON.stringify(fichasBase.map(f => ({ nome: f.nome, estilo: f.estilo, tracosFixos: f.tracosFixos })))}
+
+Responda SOMENTE JSON válido:
+{
+  "fichas": [
+    { "nome": "Nome exato do personagem", "tracosFixos": "Traços visuais fixos em até 220 caracteres", "expressaoPadrao": "Expressão padrão curta" }
+  ]
+}`;
+        const resposta = await invocarIA('avatar', AGENTES_MAP.avatar.systemPrompt, instrucao);
+        const json = extrairJsonSeguro(resposta.texto);
+
+        if (!Array.isArray(json.fichas) || !json.fichas.length) {
+          throw new Error('O agente Avatar não retornou fichas válidas.');
+        }
+
+        const porNome = new Map();
+        for (const item of json.fichas) {
+          if (item && typeof item.nome === 'string' && item.nome.trim()) {
+            porNome.set(item.nome.trim().toLowerCase(), item);
+          }
+        }
+
+        let atualizadas = 0;
+        const fichasComIA = fichasBase.map(ficha => {
+          const item = porNome.get(ficha.nome.trim().toLowerCase());
+          if (!item) return ficha;
+          atualizadas += 1;
+          const tracosIA = typeof item.tracosFixos === 'string' ? item.tracosFixos.trim().slice(0, 400) : '';
+          const expressao = typeof item.expressaoPadrao === 'string' ? item.expressaoPadrao.trim().slice(0, 160) : '';
+          return {
+            ...ficha,
+            tracosFixos: tracosIA || ficha.tracosFixos,
+            ...(expressao ? { expressaoPadrao: expressao } : {})
+          };
+        });
+
+        if (!atualizadas) {
+          throw new Error('O agente Avatar não retornou fichas para os personagens do projeto.');
+        }
+
+        contexto.outputs.avatar = {
+          fichasConsistencia: fichasComIA,
+          elencoPorCena,
+          origem: `ia:${resposta.provedor}`
+        };
+        return {
+          modo: 'ia',
+          resumo: `IA (${resposta.provedor}) refinou ${atualizadas} ficha(s) de consistência em ${elencoPorCena.length} cena(s).`
+        };
+      }
+
+      contexto.outputs.avatar = { fichasConsistencia: fichasBase, elencoPorCena, origem: 'local' };
       return {
         modo: 'local',
-        resumo: `${fichas.length} ficha(s) de consistência mapeada(s) em ${elencoPorCena.length} cena(s).`
+        resumo: `${fichasBase.length} ficha(s) de consistência mapeada(s) em ${elencoPorCena.length} cena(s).`
       };
     },
 
     async mundo() {
       const paleta = PALETAS_POR_GENERO[genero] || PALETAS_POR_GENERO.Aventura;
-      const cenariosPorCena = contexto.scenes.map((cena, i) => ({
+      const cenariosLocais = contexto.scenes.map((cena, i) => ({
         cena: i + 1,
         nome: cena.name,
         corFundo: cena.background || paleta[i % paleta.length],
@@ -482,50 +544,79 @@ Responda SOMENTE JSON válido:
           : `Cenário ${genero.toLowerCase()} da cena ${i + 1}`
       }));
 
-      contexto.outputs.mundo = { cenariosPorCena, paletaAmbientes: paleta };
+      if (usarIA && cenariosLocais.length) {
+        const instrucao = `
+Defina cenários coerentes para as cenas abaixo (gênero ${genero}, estilo visual ${estiloVisual}).
+Personagens: ${JSON.stringify(contexto.personagens.map(p => p.name))}
+Cenas:
+${JSON.stringify(cenariosLocais.map((c, i) => ({ cena: i + 1, nome: c.nome, descricao: c.ambienteSugerido })))}
+
+Responda SOMENTE JSON válido:
+{
+  "cenarios": [
+    { "cena": 1, "nome": "Nome curto do ambiente", "corFundo": "#172554", "ambienteSugerido": "Descrição objetiva do ambiente em até 180 caracteres" }
+  ]
+}`;
+        const resposta = await invocarIA('mundo', AGENTES_MAP.mundo.systemPrompt, instrucao);
+        const json = extrairJsonSeguro(resposta.texto);
+
+        if (!Array.isArray(json.cenarios) || !json.cenarios.length) {
+          throw new Error('O agente Mundo não retornou cenários válidos.');
+        }
+
+        const porCena = new Map();
+        json.cenarios.forEach((item, idx) => {
+          if (!item || typeof item !== 'object') return;
+          const numero = Number(item.cena);
+          const chave = Number.isInteger(numero) && numero >= 1 ? numero : idx + 1;
+          if (!porCena.has(chave)) porCena.set(chave, item);
+        });
+
+        let atualizados = 0;
+        const cenariosPorCena = cenariosLocais.map((local, i) => {
+          const item = porCena.get(i + 1);
+          if (!item) return local;
+          atualizados += 1;
+          const nome = typeof item.nome === 'string' && item.nome.trim()
+            ? item.nome.trim().slice(0, 120)
+            : local.nome;
+          const corFundo = typeof item.corFundo === 'string' && /^#[0-9a-fA-F]{6}$/.test(item.corFundo)
+            ? item.corFundo.toLowerCase()
+            : local.corFundo;
+          const ambienteSugerido = typeof item.ambienteSugerido === 'string' && item.ambienteSugerido.trim()
+            ? item.ambienteSugerido.trim().slice(0, 280)
+            : local.ambienteSugerido;
+          return { cena: i + 1, nome, corFundo, ambienteSugerido };
+        });
+
+        if (!atualizados) {
+          throw new Error('O agente Mundo não retornou cenários correspondentes às cenas.');
+        }
+
+        contexto.outputs.mundo = {
+          cenariosPorCena,
+          paletaAmbientes: paleta,
+          origem: `ia:${resposta.provedor}`
+        };
+        return {
+          modo: 'ia',
+          resumo: `IA (${resposta.provedor}) definiu ${atualizados} de ${cenariosLocais.length} ambiente(s) com paleta ${genero}.`
+        };
+      }
+
+      contexto.outputs.mundo = {
+        cenariosPorCena: cenariosLocais,
+        paletaAmbientes: paleta,
+        origem: 'local'
+      };
       return {
         modo: 'local',
-        resumo: `${cenariosPorCena.length} ambiente(s) coerente(s) com paleta ${genero}.`
+        resumo: `${cenariosLocais.length} ambiente(s) coerente(s) com paleta ${genero}.`
       };
     },
 
     async cinema() {
-      if (usarIA && contexto.scenes.length && entrada.enriquecerComIA === true) {
-        const instrucao = `
-Crie um storyboard conciso para estas cenas (${genero}, ${estiloVisual}):
-${JSON.stringify(contexto.scenes.map((c, i) => ({ cena: i + 1, name: c.name, description: c.description, dialogue: c.dialogue })))}
-
-Responda SOMENTE JSON válido:
-{
-  "storyboard": [
-    {
-      "cena": 1,
-      "plano": "Plano geral | Plano médio | Close-up",
-      "camera": "zoom_in | zoom_out | pan_esquerda | pan_direita | estatico",
-      "transicao": "fade | corte | zoom",
-      "foco": "Resumo do foco dramático"
-    }
-  ]
-}`;
-        const resposta = await invocarIA('cinema', AGENTES_MAP.cinema.systemPrompt, instrucao);
-        const json = extrairJsonSeguro(resposta.texto);
-        if (Array.isArray(json.storyboard)) {
-          const storyboard = json.storyboard.map((item, i) => ({
-            cena: i + 1,
-            plano: String(item.plano || 'Plano médio'),
-            camera: MOVIMENTOS_CAMERA.includes(item.camera) ? item.camera : 'zoom_in',
-            transicao: TRANSICOES_PERMITIDAS.includes(item.transicao) ? item.transicao : 'fade',
-            foco: String(item.foco || '')
-          }));
-          contexto.outputs.cinema = { storyboard, origem: `ia:${resposta.provedor}` };
-          return {
-            modo: 'ia',
-            resumo: `Storyboard criado pela IA (${storyboard.length} plano(s)).`
-          };
-        }
-      }
-
-      const storyboard = contexto.scenes.map((cena, i) => {
+      const storyboardLocal = contexto.scenes.map((cena, i) => {
         const ehInicio = i === 0;
         const ehFim = i === contexto.scenes.length - 1;
         const temFala = Boolean(cena.dialogue);
@@ -545,19 +636,67 @@ Responda SOMENTE JSON válido:
         };
       });
 
-      contexto.outputs.cinema = { storyboard, origem: 'local' };
+      if (usarIA && contexto.scenes.length) {
+        const instrucao = `
+Crie um storyboard conciso para estas cenas (gênero ${genero}, estilo visual ${estiloVisual}):
+${JSON.stringify(contexto.scenes.map((c, i) => ({ cena: i + 1, name: c.name, description: c.description, dialogue: c.dialogue })))}
+
+Responda SOMENTE JSON válido:
+{
+  "storyboard": [
+    {
+      "cena": 1,
+      "plano": "Plano geral | Plano médio | Close-up",
+      "camera": "zoom_in | zoom_out | pan_esquerda | pan_direita | estatico",
+      "transicao": "fade | corte | zoom",
+      "foco": "Resumo do foco dramático"
+    }
+  ]
+}`;
+        const resposta = await invocarIA('cinema', AGENTES_MAP.cinema.systemPrompt, instrucao);
+        const json = extrairJsonSeguro(resposta.texto);
+
+        if (!Array.isArray(json.storyboard) || !json.storyboard.length) {
+          throw new Error('O agente Cinema não retornou um storyboard válido.');
+        }
+
+        const storyboard = storyboardLocal.map((local, i) => {
+          const item = json.storyboard[i];
+          if (!item || typeof item !== 'object') return local;
+          return {
+            cena: i + 1,
+            plano: typeof item.plano === 'string' && item.plano.trim()
+              ? item.plano.trim().slice(0, 120)
+              : local.plano,
+            camera: MOVIMENTOS_CAMERA.includes(item.camera) ? item.camera : local.camera,
+            transicao: TRANSICOES_PERMITIDAS.includes(item.transicao) ? item.transicao : local.transicao,
+            foco: typeof item.foco === 'string' && item.foco.trim()
+              ? item.foco.trim().slice(0, 300)
+              : local.foco
+          };
+        });
+
+        contexto.outputs.cinema = { storyboard, origem: `ia:${resposta.provedor}` };
+        return {
+          modo: 'ia',
+          resumo: `Storyboard criado pela IA (${storyboard.length} plano(s)).`
+        };
+      }
+
+      contexto.outputs.cinema = { storyboard: storyboardLocal, origem: 'local' };
       return {
         modo: 'local',
-        resumo: `Storyboard local gerado com ${storyboard.length} plano(s).`
+        resumo: `Storyboard local gerado com ${storyboardLocal.length} plano(s).`
       };
     },
 
     async vision() {
-      const promptsImagemPorCena = contexto.scenes.map((cena, i) => {
+      const personagensTexto = contexto.personagens
+        .map(p => `${p.name} (${[p.hair, p.outfit, p.style].filter(Boolean).join(', ') || 'personagem principal'})`)
+        .join('; ');
+
+      const promptsLocais = contexto.scenes.map((cena, i) => {
         const plano = contexto.outputs.cinema?.storyboard?.[i]?.plano || 'Plano médio';
-        const personagensTexto = contexto.personagens
-          .map(p => `${p.name} (${[p.hair, p.outfit, p.style].filter(Boolean).join(', ') || 'personagem principal'})`)
-          .join('; ');
 
         return {
           cena: i + 1,
@@ -574,19 +713,93 @@ Responda SOMENTE JSON válido:
         };
       });
 
+      const guiaVisualLocal = {
+        estiloVisual,
+        genero,
+        proporcao: '16:9 (1920x1080)',
+        iluminacao: genero === 'Terror' ? 'Baixa chave / contraste alto' : 'Cinematográfica equilibrada'
+      };
+
+      if (usarIA && promptsLocais.length) {
+        const instrucao = `
+Crie um guia de fotografia e prompts de imagem para as cenas abaixo.
+Estilo visual: ${estiloVisual}
+Gênero: ${genero}
+Personagens: ${personagensTexto || 'nenhum informado'}
+Cenas:
+${JSON.stringify(promptsLocais.map((p, i) => ({ cena: i + 1, cenaTexto: contexto.scenes[i]?.description || contexto.scenes[i]?.name, promptBase: p.prompt })))}
+
+Responda SOMENTE JSON válido:
+{
+  "guiaVisual": { "iluminacao": "Resumo curto", "paleta": "Paleta de cores", "enquadramento": "Estratégia de enquadramento" },
+  "promptsImagemPorCena": [
+    { "cena": 1, "prompt": "Prompt visual completo em até 500 caracteres" }
+  ]
+}`;
+        const resposta = await invocarIA('vision', AGENTES_MAP.vision.systemPrompt, instrucao);
+        const json = extrairJsonSeguro(resposta.texto);
+
+        if (!Array.isArray(json.promptsImagemPorCena) || !json.promptsImagemPorCena.length) {
+          throw new Error('O agente Vision não retornou prompts de imagem válidos.');
+        }
+
+        const porCena = new Map();
+        json.promptsImagemPorCena.forEach((item, idx) => {
+          if (!item || typeof item !== 'object') return;
+          const numero = Number(item.cena);
+          const chave = Number.isInteger(numero) && numero >= 1 ? numero : idx + 1;
+          if (!porCena.has(chave)) porCena.set(chave, item);
+        });
+
+        let atualizados = 0;
+        const promptsImagemPorCena = promptsLocais.map((local, i) => {
+          const item = porCena.get(i + 1);
+          if (!item) return local;
+          const promptIA = typeof item.prompt === 'string' ? item.prompt.trim().slice(0, 800) : '';
+          if (!promptIA) return local;
+          atualizados += 1;
+          return { cena: i + 1, prompt: promptIA };
+        });
+
+        if (!atualizados) {
+          throw new Error('O agente Vision não retornou prompts correspondentes às cenas.');
+        }
+
+        const guiaIA = json.guiaVisual && typeof json.guiaVisual === 'object' ? json.guiaVisual : {};
+        const textoOu = (valor, padrao) =>
+          typeof valor === 'string' && valor.trim() ? valor.trim().slice(0, 240) : padrao;
+        const guiaVisual = {
+          ...guiaVisualLocal,
+          iluminacao: textoOu(guiaIA.iluminacao, guiaVisualLocal.iluminacao),
+          ...(typeof guiaIA.paleta === 'string' && guiaIA.paleta.trim()
+            ? { paleta: guiaIA.paleta.trim().slice(0, 240) }
+            : {}),
+          ...(typeof guiaIA.enquadramento === 'string' && guiaIA.enquadramento.trim()
+            ? { enquadramento: guiaIA.enquadramento.trim().slice(0, 240) }
+            : {})
+        };
+
+        contexto.outputs.vision = {
+          guiaVisual,
+          promptsImagemPorCena,
+          origem: `ia:${resposta.provedor}`
+        };
+
+        return {
+          modo: 'ia',
+          resumo: `IA (${resposta.provedor}) gerou ${atualizados} prompt(s) de imagem e guia visual para ${estiloVisual}.`
+        };
+      }
+
       contexto.outputs.vision = {
-        guiaVisual: {
-          estiloVisual,
-          genero,
-          proporcao: '16:9 (1920x1080)',
-          iluminacao: genero === 'Terror' ? 'Baixa chave / contraste alto' : 'Cinematográfica equilibrada'
-        },
-        promptsImagemPorCena
+        guiaVisual: guiaVisualLocal,
+        promptsImagemPorCena: promptsLocais,
+        origem: 'local'
       };
 
       return {
         modo: 'local',
-        resumo: `${promptsImagemPorCena.length} prompt(s) de fotografia/enquadramento pronto(s).`
+        resumo: `${promptsLocais.length} prompt(s) de fotografia/enquadramento pronto(s).`
       };
     },
 
@@ -618,6 +831,12 @@ Responda SOMENTE JSON válido:
       const duracaoTotalEstimada = duracoes.reduce((acc, d) => acc + d, 0);
       contexto.sceneDurations = duracoes;
       contexto.outputs.voice = {
+        planoVoz: {
+          vozPadrao,
+          totalTrechos: trechosTTS.length,
+          duracaoEstimadaSegundos: duracaoTotalEstimada,
+          duracoesPorCena: duracoes
+        },
         vozPadrao,
         totalTrechos: trechosTTS.length,
         duracaoEstimadaSegundos: duracaoTotalEstimada,
@@ -716,7 +935,14 @@ Responda SOMENTE JSON válido:
         scenes: cenasConsolidadas,
         sceneDurations: duracoes,
         duracaoTotalSegundos,
-        prontoParaRender: cenasConsolidadas.length > 0 && duracaoTotalSegundos <= 1800
+        prontoParaRender: cenasConsolidadas.length > 0 && duracaoTotalSegundos <= 1800,
+        projetoMontado: {
+          title: contexto.title,
+          scenes: cenasConsolidadas,
+          sceneDurations: duracoes,
+          duracaoTotalSegundos,
+          legendas: contexto.outputs.legenda || null
+        }
       };
 
       return {

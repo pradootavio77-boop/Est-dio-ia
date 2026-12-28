@@ -9,7 +9,8 @@ const API_URL = (
 const BADGE_STATUS = {
   ativo_local: { label: 'Ativo (local)', bg: '#14532d', cor: '#86efac' },
   ativo_hibrido: { label: 'Ativo (local + IA)', bg: '#1e3a8a', cor: '#93c5fd' },
-  parcial_planejamento: { label: 'Parcial (planejamento)', bg: '#713f12', cor: '#fde047' }
+  parcial_planejamento: { label: 'Parcial (planejamento)', bg: '#713f12', cor: '#fde047' },
+  desconhecido: { label: 'Status não informado', bg: '#450a0a', cor: '#fca5a5' }
 };
 
 export default function AgentsPanel({
@@ -17,6 +18,7 @@ export default function AgentsPanel({
   ideia,
   roteiroProprio,
   genero,
+  estiloVisual,
   quantidadeCenas,
   provedorIA,
   voz,
@@ -109,6 +111,7 @@ export default function AgentsPanel({
       ideia,
       roteiro: roteiroProprio,
       genero,
+      estiloVisual: estiloVisual || '2D animado',
       quantidadeCenas,
       provedor: provedorIA,
       modelo: modeloOpenRouter,
@@ -331,7 +334,7 @@ export default function AgentsPanel({
       <h3>Catálogo dos 12 agentes</h3>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 12 }}>
         {agentes.map(ag => {
-          const badge = BADGE_STATUS[ag.statusImplementacao] || BADGE_STATUS.ativo_local;
+          const badge = BADGE_STATUS[ag.statusImplementacao] || BADGE_STATUS.desconhecido;
           return (
             <article key={ag.id} style={{ ...card, marginBottom: 0 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>

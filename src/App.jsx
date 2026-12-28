@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Player } from '@remotion/player';
 import { renderMediaOnWeb, canRenderMediaOnWeb } from '@remotion/web-renderer';
 import CharacterCreator from './CharacterCreator.jsx';
@@ -14,6 +14,10 @@ import {
   excluirVideo,
   renomearVideo
 } from './videoStorage.js';
+import {
+  filtrarNuvemDuplicada,
+  nomeArquivoDownload
+} from './libraryUtils.js';
 
 const FPS = 30;
 const DURACAO_MINIMA_CENA = 5;
@@ -101,6 +105,7 @@ export default function App({ userId } = {}) {
   const [ideia, setIdeia] = useState('');
   const [roteiroProprio, setRoteiroProprio] = useState('');
   const [genero, setGenero] = useState('Aventura');
+  const [estiloVisual, setEstiloVisual] = useState('2D animado');
   const [quantidadeCenas, setQuantidadeCenas] = useState(5);
   const [provedorIA, setProvedorIA] = useState('gemini');
   const [fundo, setFundo] = useState('#101a35');
@@ -120,11 +125,25 @@ export default function App({ userId } = {}) {
   const [urlsVideos, setUrlsVideos] = useState({});
   const [videosNuvem, setVideosNuvem] = useState([]);
   const [urlsNuvem, setUrlsNuvem] = useState({});
+  const [abrindoNuvem, setAbrindoNuvem] = useState('');
+  const urlsNuvemRef = useRef({});
 
   useEffect(() => {
+    urlsNuvemRef.current = urlsNuvem;
+  }, [urlsNuvem]);
+
+  useEffect(() => () => {
+    Object.values(urlsNuvemRef.current).forEach(url => URL.revokeObjectURL(url));
+    urlsNuvemRef.current = {};
+  }, []);
+
+  useEffect(() => {
+    Object.values(urlsNuvemRef.current).forEach(url => URL.revokeObjectURL(url));
+    urlsNuvemRef.current = {};
     setVideosSalvos([]);
     setVideosNuvem([]);
     setUrlsNuvem({});
+    setAbrindoNuvem('');
     setVideoUrl('');
     try {
       const lista = JSON.parse(localStorage.getItem(chaveCachePersonagens) || '[]');
@@ -156,9 +175,10 @@ export default function App({ userId } = {}) {
   }, [videosSalvos]);
 
   async function carregarVideos() {
+    let listaLocal = [];
     try {
-      const lista = await listarVideos(userId || null);
-      setVideosSalvos(lista);
+      listaLocal = await listarVideos(userId || null);
+      setVideosSalvos(listaLocal);
     } catch (erro) {
       console.error(erro);
       setMensagem('Não consegui carregar seus vídeos salvos.');
@@ -173,18 +193,35 @@ export default function App({ userId } = {}) {
       });
       if (!resposta.ok) return;
       const dados = await resposta.json();
-      setVideosNuvem((dados.videos || []).map(video => ({
-        id: video.id,
-        titulo: video.titulo,
-        data: video.criado_em,
-        renderJobId: video.render_job_id
-      })).filter(video => video.renderJobId));
+      const nuvem = filtrarNuvemDuplicada(
+        (dados.videos || []).map(video => ({
+          id: video.id,
+          titulo: video.titulo,
+          data: video.criado_em,
+          renderJobId: video.render_job_id
+        })),
+        listaLocal
+      );
+      setVideosNuvem(nuvem);
+
+      // Mantém apenas URLs ainda exibidas e libera as que saíram da lista.
+      const idsValidos = new Set(nuvem.map(video => video.id));
+      setUrlsNuvem(prev => {
+        const proximo = {};
+        for (const [id, url] of Object.entries(prev)) {
+          if (idsValidos.has(id)) proximo[id] = url;
+          else URL.revokeObjectURL(url);
+        }
+        return proximo;
+      });
     } catch (erro) {
       console.warn('Biblioteca remota indisponível:', erro);
     }
   }
 
   async function abrirVideoNuvem(video) {
+    if (abrindoNuvem === video.id) return;
+    setAbrindoNuvem(video.id);
     try {
       const { data } = await supabase.auth.getSession();
       const token = data?.session?.access_token;
@@ -196,13 +233,18 @@ export default function App({ userId } = {}) {
       if (!resposta.ok) throw new Error('Não foi possível abrir o vídeo da nuvem.');
       const blob = await resposta.blob();
       const url = URL.createObjectURL(blob);
-      setUrlsNuvem(prev => ({ ...prev, [video.id]: url }));
+      setUrlsNuvem(prev => {
+        if (prev[video.id]) URL.revokeObjectURL(prev[video.id]);
+        return { ...prev, [video.id]: url };
+      });
     } catch (erro) {
       setMensagem(erro.message || 'Falha ao abrir vídeo da nuvem.');
+    } finally {
+      setAbrindoNuvem('');
     }
   }
 
-  async function salvarVideoNaBiblioteca(url, accessToken = '', blobPronto = null) {
+  async function salvarVideoNaBiblioteca(url, accessToken = '', blobPronto = null, renderJobId = '') {
     try {
       setMensagem('Guardando o vídeo em Meus vídeos...');
 
@@ -219,7 +261,8 @@ export default function App({ userId } = {}) {
         titulo: titulo || 'Meu vídeo',
         blob,
         userId: userId || null,
-        data: new Date().toISOString()
+        data: new Date().toISOString(),
+        ...(renderJobId ? { renderJobId } : {})
       });
 
       await carregarVideos();
@@ -394,6 +437,7 @@ export default function App({ userId } = {}) {
         body: JSON.stringify({
           roteiro: textoOriginal,
           genero,
+          estiloVisual,
           personagens: personagensDaHistoria,
           quantidadeCenas,
           provedor: provedorIA,
@@ -741,6 +785,7 @@ export default function App({ userId } = {}) {
       const payloadRender = {
         title: titulo,
         background: fundo,
+        estiloVisual,
         durationInSeconds: duracaoCalculada,
         characters: personagensDaHistoria,
         scenes: cenas,
@@ -749,6 +794,7 @@ export default function App({ userId } = {}) {
       };
 
       let relativeVideoUrl = '';
+      let jobRenderId = '';
 
       // Tenta primeiro a fila assíncrona com progresso para evitar timeout HTTP
       const respJob = await fetch(`${baseRender}/api/render/jobs`, {
@@ -776,6 +822,7 @@ export default function App({ userId } = {}) {
         }
 
         const jobId = dadosJob.job.id;
+        jobRenderId = jobId;
         setMensagem('Vídeo na fila de renderização do servidor...');
 
         const inicioPoll = Date.now();
@@ -820,7 +867,7 @@ export default function App({ userId } = {}) {
       const blobVideo = await respostaVideo.blob();
       const urlLocalVideo = URL.createObjectURL(blobVideo);
       setVideoUrl(urlLocalVideo);
-      await salvarVideoNaBiblioteca(urlCompleta, tokenRender, blobVideo);
+      await salvarVideoNaBiblioteca(urlCompleta, tokenRender, blobVideo, jobRenderId);
     } catch (erroServidor) {
       setMensagem(
         'Não foi possível exportar neste aparelho nem no servidor: ' +
@@ -975,6 +1022,7 @@ export default function App({ userId } = {}) {
           quantidadeCenas={quantidadeCenas}
           provedorIA={provedorIA}
           voz={voz}
+          estiloVisual={estiloVisual}
           personagens={personagensDaHistoria}
           cenas={cenas}
           sceneDurations={sceneDurations}
@@ -1241,6 +1289,25 @@ export default function App({ userId } = {}) {
             ))}
           </select>
 
+          <label>Estilo visual</label>
+          <select
+            value={estiloVisual}
+            onChange={e => setEstiloVisual(e.target.value)}
+            style={inputStyle}
+          >
+            {[
+              '2D animado',
+              '3D',
+              'Realista',
+              'Anime',
+              'Cartoon',
+              'Documentário',
+              'Publicidade'
+            ].map(x => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+
           <label>Quantidade de cenas</label>
           <select
             value={quantidadeCenas}
@@ -1446,7 +1513,7 @@ export default function App({ userId } = {}) {
 
               <a
                 href={videoUrl}
-                download
+                download={nomeArquivoDownload(titulo)}
                 style={{
                   display: 'block',
                   marginTop: 15,
@@ -1519,7 +1586,7 @@ export default function App({ userId } = {}) {
                     {urlsVideos[video.id] && (
                       <a
                         href={urlsVideos[video.id]}
-                        download={`${video.titulo}.mp4`}
+                        download={nomeArquivoDownload(video.titulo)}
                         style={{
                           ...buttonStyle,
                           textDecoration: 'none',
@@ -1555,9 +1622,15 @@ export default function App({ userId } = {}) {
                   {urlsNuvem[video.id] && <video src={urlsNuvem[video.id]} controls style={{ width: '100%', borderRadius: 10 }} />}
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
                     {!urlsNuvem[video.id] ? (
-                      <button style={buttonStyle} onClick={() => abrirVideoNuvem(video)}>▶️ Abrir vídeo</button>
+                      <button
+                        style={{ ...buttonStyle, opacity: abrindoNuvem === video.id ? 0.7 : 1 }}
+                        disabled={abrindoNuvem === video.id}
+                        onClick={() => abrirVideoNuvem(video)}
+                      >
+                        {abrindoNuvem === video.id ? '⏳ Abrindo...' : '▶️ Abrir vídeo'}
+                      </button>
                     ) : (
-                      <a href={urlsNuvem[video.id]} download={`${video.titulo}.mp4`} style={{ ...buttonStyle, textDecoration: 'none' }}>⬇️ Baixar MP4</a>
+                      <a href={urlsNuvem[video.id]} download={nomeArquivoDownload(video.titulo)} style={{ ...buttonStyle, textDecoration: 'none' }}>⬇️ Baixar MP4</a>
                     )}
                   </div>
                 </article>
