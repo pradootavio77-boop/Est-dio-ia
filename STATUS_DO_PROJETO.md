@@ -18,7 +18,8 @@ Nenhum push, deploy, merge de PR, SQL ou alteração em produção foi executado
 
 Estimativa honesta de conclusão:
 - **Código/integração local:** ~85%.
-- **Validado ponta a ponta em ambiente real (produção/staging com credenciais):** ~40% — o render MP4 real e o fluxo E2E com Supabase simulado estão comprovados; falta validar contra o Supabase/Render/Vercel reais e em dispositivo real.
+- **Validado ponta a ponta em ambiente real (produção/staging com credenciais):** ~25–30% — o render MP4 real e o fluxo E2E com Supabase simulado estão comprovados; a auditoria de 2026-12-28 mostrou que o deploy público ainda roda a `main` v2.0.0 (não a branch) e que login/RLS/Storage/render reais da branch seguem sem validação.
+- **Auditoria real (2026-12-28, somente leitura):** Render ativo em `opradodigital.onrender.com` com `/api/status` `versao: 2.0.0`; Vercel principal `est-dio-ia-green.vercel.app` com bundle antigo apontando para o Render; Supabase Auth `v2.200.0` público e saudável; RLS/anon bloqueia leitura das tabelas; rotas novas da fila/agentes/biblioteca ainda não existem no deploy. Detalhes e matriz de autorizações em [`docs/AUDITORIA_INTEGRACAO_REAL_2026-12-28.md`](docs/AUDITORIA_INTEGRACAO_REAL_2026-12-28.md).
 
 ---
 
@@ -39,6 +40,9 @@ Estimativa honesta de conclusão:
 - `05b0d4b` — `Documenta status real do projeto na branch de integracao`.
 - `52eace7` — `Adiciona teste E2E real, corrige editor, biblioteca, agentes e limpeza de voz` (código, testes, `package-lock.json`, Dockerfile, `.env.example`, `render-service.js`, `server/tempMedia.js`, `src/sceneUtils.js`, `src/libraryUtils.js`).
 - Commit seguinte — atualização deste `STATUS_DO_PROJETO.md`.
+
+- `c19cde7` — `Atualiza status real do projeto com E2E de render e correcoes`.
+- Commit seguinte — auditoria real somente leitura de 2026-12-28 e atualização do status (sem push/merge/deploy/SQL).
 
 ### Observação sobre PRs
 - As PRs #3 e #4 continuam **OPEN** no GitHub; nada foi mergeado no remoto. A branch `integracao/estudio-ia` é local e não foi enviada (sem push).
@@ -208,3 +212,33 @@ Conclusão: **nenhum agente ativo simula resultado**. O único incompleto é **S
 4. Validar visualmente em celular e computador: editor de cenas, seletor de estilo, biblioteca sem duplicatas, prévia 3D/WebGL e download do MP4.
 5. Avaliar pendências de produto: exclusão de vídeo na nuvem, geração real de voz no pipeline e síntese de música/SFX (Sonic).
 6. Só então planejar merge das PRs #3/#4, atualização da `main` e deploy autorizado.
+
+---
+
+## 11. Auditoria de integração real — 2026-12-28 (somente leitura)
+
+O objetivo foi iniciar a verificação real de Supabase, Render, Vercel e Cloudflare, separando o que pode ser testado com segurança do que exige autorização. **Nenhum SQL, push, merge, deploy ou escrita em produção foi realizado.** O relatório completo, com respostas HTTP e limites de cada teste, está em [`docs/AUDITORIA_INTEGRACAO_REAL_2026-12-28.md`](docs/AUDITORIA_INTEGRACAO_REAL_2026-12-28.md).
+
+### Achados objetivos
+
+- **Render (`https://opradodigital.onrender.com`) está ativo, mas roda a versão antiga `2.0.0` da `main`**, não a branch `integracao/estudio-ia` (`2.1.0`). `/api/status` retorna `supabaseConfigurado: true`, `cofreConfigurado: true`, `authVozRenderAtiva: true`, `corsRestrito: false`.
+- **Rotas novas ausentes no deploy:** `/api/agentes`, `/api/render/metricas`, `/api/render/jobs` e `/api/videos` caem no fallback HTML (200 com SPA) no GET; `POST /api/render/jobs`, `/api/agentes/executar` e `/api/agentes/plano` retornam 404 HTML. As rotas antigas protegidas (`/api/render`, `/api/voz`, `/api/testar-voz`, `/api/ia/conexoes`) retornam 401 sem token.
+- **CORS aberto no Render:** `corsRestrito: false`; o preflight de `https://est-dio-ia-green.vercel.app` retorna `access-control-allow-origin: *` (conferir/definir `ALLOWED_ORIGINS` após autorização).
+- **Vercel principal (`https://est-dio-ia-green.vercel.app`)** está ativo e serve bundle antigo `index-EOYy7aOn.js` (1.494.387 bytes), com rotas `/api/voz`, `/api/render`, `/api/organizar-roteiro`, `/api/ia/*` e backend embutido `https://opradodigital.onrender.com`; não contém biblioteca por `renderJobId`, `/api/videos`, fila assíncrona, agentes nem `estiloVisual`. O domínio alternativo `https://est-dio-ia.vercel.app` tem bundle ainda mais antigo e incompleto.
+- **Supabase público:** Auth GoTrue `v2.200.0` saudável (`/auth/v1/settings` 200, provedor `email`, cadastro aberto, confirmação de e-mail exigida; `/auth/v1/health` 200). Com a chave publicável do bundle, `SELECT` anônimo em `personagens`, `projetos`, `agent_runs`, `render_jobs` e `videos_finais` retornou `[]`; `ai_connections` retornou 401; RPC `claim_render_job` como anon retornou 404 (não exposta); Storage anônimo não entrega bucket/objeto (`Bucket not found`/`not_found`). Nada disso ainda prova RLS com usuário real, existência/configuração do bucket privado via service role, nem funcionamento das RPCs.
+- **Cloudflare Worker não localizado:** não há código/configuração de Worker no repositório nem URL `*.workers.dev` no bundle publicado. O frontend publicado chama o Render diretamente. O header `server: cloudflare` nas respostas do Render é apenas o proxy de borda da Render.
+
+### O que foi testado com segurança (sem autorização especial)
+
+Sondagens HTTP somente leitura e sem login: páginas/assets públicos da Vercel, `/api/status` e `/api/ia/provedores` do Render, chamadas sem token a rotas protegidas para confirmar 401/404, preflight CORS, endpoints públicos do Supabase Auth e `SELECT`/listagens anônimas bloqueadas pelo RLS.
+
+### O que exige autorização expressa
+
+- Push da branch, abertura/atualização de PR e deploy na Vercel/Render (incluindo configurar `VITE_*`/`ALLOWED_ORIGINS` no Render).
+- Login real e testes autenticados de RLS/isolamento entre duas contas (senha/código digitados pelo próprio usuário; nunca pedir credenciais no chat).
+- Escritas reais em produção: personagens/projetos, execução de agentes, criação de job de render, upload de MP4 ao Storage — geram dados residuais sem rota/SQL de limpeza automática. Preferível em staging; em produção, só com autorização específica.
+- Uso de chaves reais de IA (cota/custo) e informar a URL/repositório do Cloudflare Worker, caso exista.
+
+### Conclusão desta auditoria
+
+A integração real **não está aprovada**: o deploy público atual valida apenas a `main` v2.0.0. A branch `integracao/estudio-ia` tem validação local forte (36 testes + E2E real com Supabase simulado + render MP4 real), mas, para auditoria real das entregas novas, primeiro é necessário autorizar publicação da branch (ou indicar ambiente de staging) e combinar como serão feitos os testes autenticados e de escrita.
