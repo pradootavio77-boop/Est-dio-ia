@@ -137,6 +137,24 @@ export const CATALOGO_PROVEDORES = [
     gratuitoDisponivel: false,
     observacaoCusto:
       'API paga por uso de tokens na sua conta xAI.'
+  },
+  {
+    id: 'ollama',
+    nome: 'Ollama',
+    detalhe: 'Servidor próprio (ex.: Qwen)',
+    tipo: 'ollama',
+    modeloPadrao: process.env.OLLAMA_DEFAULT_MODEL || 'qwen2.5:7b',
+    baseUrl: (process.env.OLLAMA_BASE_URL || '').replace(/\/$/, ''),
+    capacidades: {
+      texto: true,
+      imagem: false,
+      video: false,
+      listaModelos: true
+    },
+    gratuitoDisponivel: true,
+    exigeChaveCliente: false,
+    observacaoCusto:
+      'Executa modelos abertos (ex.: Qwen) em servidor próprio via OLLAMA_BASE_URL, sem exigir chave do cliente. Não gera vídeo completo; use motores especializados para imagem e vídeo.'
   }
 ];
 
@@ -146,19 +164,32 @@ export const PROVEDORES_MAP = Object.fromEntries(
 
 export const PROVEDORES_IDS = CATALOGO_PROVEDORES.map(item => item.id);
 
+export function obterConfigOllama() {
+  const baseUrl = (process.env.OLLAMA_BASE_URL || '').trim().replace(/\/$/, '');
+  return {
+    configurado: Boolean(baseUrl),
+    baseUrl,
+    modeloPadrao: (process.env.OLLAMA_DEFAULT_MODEL || 'qwen2.5:7b').trim(),
+    apiKey: (process.env.OLLAMA_API_KEY || '').trim()
+  };
+}
+
 export function obterProvedor(id) {
   return PROVEDORES_MAP[id] || null;
 }
 
 export function listarCatalogoPublico() {
+  const ollama = obterConfigOllama();
   return CATALOGO_PROVEDORES.map(p => ({
     id: p.id,
     nome: p.nome,
     detalhe: p.detalhe,
-    modeloPadrao: p.modeloPadrao,
+    modeloPadrao: p.id === 'ollama' ? ollama.modeloPadrao : p.modeloPadrao,
     modeloImagemPadrao: p.modeloImagemPadrao || null,
     capacidades: { ...p.capacidades },
     gratuitoDisponivel: Boolean(p.gratuitoDisponivel),
+    exigeChaveCliente: p.exigeChaveCliente !== false,
+    configuradoNoServidor: p.id === 'ollama' ? ollama.configurado : null,
     observacaoCusto: p.observacaoCusto
   }));
 }
@@ -363,6 +394,50 @@ export async function testarConexaoProvedor({ provedor, apiKey }) {
     };
   }
 
+  if (info.tipo === 'ollama') {
+    const cfg = obterConfigOllama();
+    if (!cfg.configurado) {
+      throw new Error(
+        'Servidor Ollama não configurado. Defina OLLAMA_BASE_URL nas variáveis de ambiente do servidor.'
+      );
+    }
+
+    const headers = cfg.apiKey
+      ? { Authorization: `Bearer ${cfg.apiKey}` }
+      : {};
+
+    const resposta = await fetch(`${cfg.baseUrl}/api/tags`, {
+      method: 'GET',
+      headers
+    });
+
+    const dados = await lerJsonResposta(resposta);
+
+    if (!resposta.ok) {
+      throw new Error(
+        dados.error ||
+        dados.message ||
+        'Não foi possível conectar ao servidor Ollama configurado.'
+      );
+    }
+
+    const lista = Array.isArray(dados.models) ? dados.models : [];
+
+    return {
+      provedor: info.id,
+      valido: true,
+      custoDoTeste: 'Gratuito (servidor próprio Ollama)',
+      mensagem: `Ollama conectado! ${lista.length} modelo(s) instalado(s) no servidor.`,
+      totalModelos: lista.length,
+      modelos: lista.map(m => ({
+        id: String(m.name || m.model || ''),
+        nome: String(m.name || m.model || ''),
+        tamanhoBytes: numeroOuNull(m.size)
+      })).filter(m => m.id),
+      limites: null
+    };
+  }
+
   // Provedores compatíveis com OpenAI
   const resposta = await fetch(`${info.baseUrl}/models`, {
     method: 'GET',
@@ -519,6 +594,75 @@ export async function executarTextoComProvedor({
         tokensTotal:
           entrada !== null && saida !== null ? entrada + saida : null,
         custoUsd: null
+      }
+    };
+  }
+
+  // OLLAMA (SERVIDOR PRÓPRIO — SOMENTE TEXTO/ESTRUTURA, NÃO GERA VÍDEO)
+  if (info.tipo === 'ollama') {
+    const cfg = obterConfigOllama();
+    if (!cfg.configurado) {
+      const err = new Error(
+        'Servidor Ollama não configurado. Defina OLLAMA_BASE_URL no servidor.'
+      );
+      err.status = 503;
+      throw err;
+    }
+
+    const modeloOllama = sanitizarModelo(modelo, cfg.modeloPadrao);
+    const messages = [];
+    if (systemPrompt) {
+      messages.push({ role: 'system', content: systemPrompt });
+    }
+    messages.push({ role: 'user', content: instrucao });
+
+    const headers = { 'Content-Type': 'application/json' };
+    if (cfg.apiKey) {
+      headers.Authorization = `Bearer ${cfg.apiKey}`;
+    }
+
+    const corpo = {
+      model: modeloOllama,
+      messages,
+      stream: false
+    };
+
+    if (formatoJson) {
+      corpo.format = 'json';
+    }
+
+    const resposta = await fetch(`${cfg.baseUrl}/api/chat`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(corpo)
+    });
+
+    const dados = await lerJsonResposta(resposta);
+
+    if (!resposta.ok) {
+      const err = new Error(
+        dados.error ||
+        dados.message ||
+        'O servidor Ollama não conseguiu processar a solicitação.'
+      );
+      err.status = 502;
+      err.detalhes = dados;
+      throw err;
+    }
+
+    const texto = dados.message?.content?.trim() || '';
+    const entrada = numeroOuNull(dados.prompt_eval_count);
+    const saida = numeroOuNull(dados.eval_count);
+
+    return {
+      texto,
+      provedor: info.id,
+      modelo: dados.model || modeloOllama,
+      uso: {
+        tokensEntrada: entrada,
+        tokensSaida: saida,
+        tokensTotal: entrada !== null && saida !== null ? entrada + saida : null,
+        custoUsd: 0
       }
     };
   }

@@ -18,8 +18,10 @@ export default function CloudApp({ userId }) {
 
         if (error) throw error;
 
+        const chaveCache = `estudio-personagens:${userId}`;
+
         const locais = JSON.parse(
-          localStorage.getItem('estudio-personagens') || '[]'
+          localStorage.getItem(chaveCache) || '[]'
         );
 
         const remotos = (data || []).map(item => ({
@@ -30,12 +32,12 @@ export default function CloudApp({ userId }) {
         const combinados = new Map();
 
         remotos.forEach(p => combinados.set(String(p.id), p));
-        locais.forEach(p => combinados.set(String(p.id), p));
+        (Array.isArray(locais) ? locais : []).forEach(p => combinados.set(String(p.id), p));
 
         const personagens = Array.from(combinados.values());
 
         localStorage.setItem(
-          'estudio-personagens',
+          chaveCache,
           JSON.stringify(personagens)
         );
 
@@ -63,7 +65,7 @@ export default function CloudApp({ userId }) {
           setItemOriginal.call(this, chave, valor);
 
           if (
-            chave === 'estudio-personagens' &&
+            chave === chaveCache &&
             this === window.localStorage
           ) {
             try {

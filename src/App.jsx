@@ -5,6 +5,7 @@ import CharacterCreator from './CharacterCreator.jsx';
 import EditorCenas from './EditorCenas.jsx';
 import VideoComposition from './VideoComposition.jsx';
 import AIConnections from './AIConnections.jsx';
+import AgentsPanel from './AgentsPanel.jsx';
 import { supabase } from './supabase.js';
 import { generateStory } from './storyEngine.js';
 import {
@@ -83,7 +84,11 @@ function medirDuracaoAudio(src) {
   });
 }
 
-export default function App() {
+export default function App({ userId } = {}) {
+  const chaveCachePersonagens = userId
+    ? `estudio-personagens:${userId}`
+    : 'estudio-personagens';
+
   const [aba, setAba] = useState('inicio');
   const [personagens, setPersonagens] = useState([]);
   const [personagensSelecionados, setPersonagensSelecionados] = useState([]);
@@ -110,19 +115,26 @@ export default function App() {
 
   const [videosSalvos, setVideosSalvos] = useState([]);
   const [urlsVideos, setUrlsVideos] = useState({});
+  const [videosNuvem, setVideosNuvem] = useState([]);
+  const [urlsNuvem, setUrlsNuvem] = useState({});
 
   useEffect(() => {
+    setVideosSalvos([]);
+    setVideosNuvem([]);
+    setUrlsNuvem({});
+    setVideoUrl('');
     try {
-      const lista = JSON.parse(localStorage.getItem('estudio-personagens') || '[]');
-      setPersonagens(lista);
-      setPersonagensSelecionados(lista.map(p => p.id));
+      const lista = JSON.parse(localStorage.getItem(chaveCachePersonagens) || '[]');
+      const listaSegura = Array.isArray(lista) ? lista : [];
+      setPersonagens(listaSegura);
+      setPersonagensSelecionados(listaSegura.map(p => p.id));
     } catch {
       setPersonagens([]);
       setPersonagensSelecionados([]);
     }
 
     carregarVideos();
-  }, []);
+  }, [chaveCachePersonagens]);
 
   useEffect(() => {
     const novasUrls = {};
@@ -142,28 +154,68 @@ export default function App() {
 
   async function carregarVideos() {
     try {
-      const lista = await listarVideos();
+      const lista = await listarVideos(userId || null);
       setVideosSalvos(lista);
     } catch (erro) {
       console.error(erro);
       setMensagem('Não consegui carregar seus vídeos salvos.');
     }
+    try {
+      const { data } = await supabase.auth.getSession();
+      const token = data?.session?.access_token;
+      if (!token) return;
+      const base = VOICE_API_URL || window.location.origin;
+      const resposta = await fetch(`${base}/api/videos`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!resposta.ok) return;
+      const dados = await resposta.json();
+      setVideosNuvem((dados.videos || []).map(video => ({
+        id: video.id,
+        titulo: video.titulo,
+        data: video.criado_em,
+        renderJobId: video.render_job_id
+      })).filter(video => video.renderJobId));
+    } catch (erro) {
+      console.warn('Biblioteca remota indisponível:', erro);
+    }
   }
 
-  async function salvarVideoNaBiblioteca(url) {
+  async function abrirVideoNuvem(video) {
+    try {
+      const { data } = await supabase.auth.getSession();
+      const token = data?.session?.access_token;
+      if (!token) throw new Error('Entre novamente para abrir este vídeo.');
+      const base = VOICE_API_URL || window.location.origin;
+      const resposta = await fetch(`${base}/api/videos/by-job/${encodeURIComponent(video.renderJobId)}/content`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!resposta.ok) throw new Error('Não foi possível abrir o vídeo da nuvem.');
+      const blob = await resposta.blob();
+      const url = URL.createObjectURL(blob);
+      setUrlsNuvem(prev => ({ ...prev, [video.id]: url }));
+    } catch (erro) {
+      setMensagem(erro.message || 'Falha ao abrir vídeo da nuvem.');
+    }
+  }
+
+  async function salvarVideoNaBiblioteca(url, accessToken = '', blobPronto = null) {
     try {
       setMensagem('Guardando o vídeo em Meus vídeos...');
 
-      const resposta = await fetch(url);
-      if (!resposta.ok) {
-        throw new Error('Não consegui baixar o vídeo para guardar.');
+      let blob = blobPronto;
+      if (!blob) {
+        const resposta = await fetch(url, {
+          headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {}
+        });
+        if (!resposta.ok) throw new Error('Não consegui baixar o vídeo para guardar.');
+        blob = await resposta.blob();
       }
-
-      const blob = await resposta.blob();
 
       await salvarVideo({
         titulo: titulo || 'Meu vídeo',
         blob,
+        userId: userId || null,
         data: new Date().toISOString()
       });
 
@@ -181,7 +233,7 @@ export default function App() {
     if (!window.confirm('Deseja excluir este vídeo salvo?')) return;
 
     try {
-      await excluirVideo(id);
+      await excluirVideo(id, userId || null);
       await carregarVideos();
       setMensagem('Vídeo excluído da biblioteca.');
     } catch (erro) {
@@ -195,7 +247,7 @@ export default function App() {
     if (!novoTitulo || !novoTitulo.trim()) return;
 
     try {
-      await renomearVideo(video.id, novoTitulo.trim());
+      await renomearVideo(video.id, novoTitulo.trim(), userId || null);
       await carregarVideos();
       setMensagem('Nome do vídeo atualizado!');
     } catch (erro) {
@@ -205,7 +257,7 @@ export default function App() {
 
   function atualizarPersonagens(lista) {
     setPersonagens(lista);
-    localStorage.setItem('estudio-personagens', JSON.stringify(lista));
+    localStorage.setItem(chaveCachePersonagens, JSON.stringify(lista));
   }
 
   function salvarPersonagem(personagem) {
@@ -301,7 +353,7 @@ export default function App() {
 
     if (gerandoRoteiro) return;
 
-    const provedoresComOpcaoGratuita = ['gemini', 'openrouter', 'groq'];
+    const provedoresComOpcaoGratuita = ['gemini', 'openrouter', 'groq', 'ollama'];
     const modeloEscolhido =
       provedorIA === 'openrouter'
         ? localStorage.getItem('estudio-modelo-openrouter') || 'openrouter/free'
@@ -427,7 +479,8 @@ export default function App() {
         groq: 'Groq',
         mistral: 'Mistral AI',
         deepseek: 'DeepSeek',
-        xai: 'xAI (Grok)'
+        xai: 'xAI (Grok)',
+        ollama: 'Ollama (servidor próprio)'
       };
 
       const nomeProvedor =
@@ -518,7 +571,17 @@ export default function App() {
             );
           }
 
-          const src = new URL(dados.audioUrl, `${VOICE_API_URL}/`).href;
+          const srcRemoto = new URL(dados.audioUrl, `${VOICE_API_URL}/`).href;
+          const respostaAudio = await fetch(srcRemoto, {
+            headers: tokenVoz ? { Authorization: `Bearer ${tokenVoz}` } : {}
+          });
+          if (!respostaAudio.ok) throw new Error('Não foi possível baixar o áudio protegido.');
+          const bytesAudio = new Uint8Array(await respostaAudio.arrayBuffer());
+          let binarioAudio = '';
+          for (let indice = 0; indice < bytesAudio.length; indice += 0x8000) {
+            binarioAudio += String.fromCharCode(...bytesAudio.subarray(indice, indice + 0x8000));
+          }
+          const src = `data:audio/mpeg;base64,${btoa(binarioAudio)}`;
           const duracaoAudio = await medirDuracaoAudio(src);
           const framesAudio = Math.max(1, Math.ceil(duracaoAudio * FPS));
 
@@ -668,39 +731,93 @@ export default function App() {
       const baseRender = VOICE_API_URL || window.location.origin;
       const { data: sessaoRender } = await supabase.auth.getSession();
       const tokenRender = sessaoRender?.session?.access_token || '';
+      const headersRender = {
+        'Content-Type': 'application/json',
+        ...(tokenRender ? { Authorization: `Bearer ${tokenRender}` } : {})
+      };
+      const payloadRender = {
+        title: titulo,
+        background: fundo,
+        durationInSeconds: duracaoCalculada,
+        characters: personagensDaHistoria,
+        scenes: cenas,
+        sceneDurations,
+        audioClips
+      };
 
-      const resposta = await fetch(`${baseRender}/api/render`, {
+      let relativeVideoUrl = '';
+
+      // Tenta primeiro a fila assíncrona com progresso para evitar timeout HTTP
+      const respJob = await fetch(`${baseRender}/api/render/jobs`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(tokenRender ? { Authorization: `Bearer ${tokenRender}` } : {})
-        },
-        body: JSON.stringify({
-          title: titulo,
-          background: fundo,
-          durationInSeconds: duracaoCalculada,
-          characters: personagensDaHistoria,
-          scenes: cenas,
-          sceneDurations,
-          audioClips
-        })
+        headers: headersRender,
+        body: JSON.stringify(payloadRender)
       });
 
-      const dados = await resposta.json();
+      if (respJob.status === 404) {
+        // Fallback compatível com servidores anteriores
+        const resposta = await fetch(`${baseRender}/api/render`, {
+          method: 'POST',
+          headers: headersRender,
+          body: JSON.stringify(payloadRender)
+        });
+        const dados = await resposta.json();
+        if (!resposta.ok || !dados.sucesso) {
+          throw new Error(dados.mensagem || 'Erro ao gerar vídeo no servidor.');
+        }
+        relativeVideoUrl = dados.videoUrl;
+      } else {
+        const dadosJob = await respJob.json();
+        if (!respJob.ok || !dadosJob.sucesso || !dadosJob.job?.id) {
+          throw new Error(dadosJob.mensagem || 'Erro ao enfileirar renderização no servidor.');
+        }
 
-      if (!resposta.ok || !dados.sucesso) {
-        throw new Error(
-          dados.mensagem || 'Erro ao gerar vídeo no servidor.'
-        );
+        const jobId = dadosJob.job.id;
+        setMensagem('Vídeo na fila de renderização do servidor...');
+
+        const inicioPoll = Date.now();
+        while (Date.now() - inicioPoll < 12 * 60 * 1000) {
+          await new Promise(resolve => setTimeout(resolve, 2000));
+
+          const respStatus = await fetch(`${baseRender}/api/render/jobs/${encodeURIComponent(jobId)}`, {
+            headers: tokenRender ? { Authorization: `Bearer ${tokenRender}` } : {}
+          });
+          const dadosStatus = await respStatus.json();
+          if (!respStatus.ok || !dadosStatus.sucesso || !dadosStatus.job) {
+            throw new Error(dadosStatus.mensagem || 'Falha ao consultar progresso da renderização.');
+          }
+
+          const { status, progresso, videoUrl: urlJob, erro } = dadosStatus.job;
+          if (status === 'em_fila') {
+            setMensagem('Aguardando vez na fila de renderização do servidor...');
+          } else if (status === 'renderizando') {
+            setMensagem(`Renderizando no servidor: ${progresso || 0}%`);
+          } else if (status === 'concluido' && urlJob) {
+            relativeVideoUrl = urlJob;
+            break;
+          } else if (status === 'erro') {
+            throw new Error(erro || 'O servidor não conseguiu concluir a renderização.');
+          }
+        }
+
+        if (!relativeVideoUrl) {
+          throw new Error('Tempo de espera esgotado acompanhando a renderização no servidor.');
+        }
       }
 
       const urlCompleta = new URL(
-        dados.videoUrl,
+        relativeVideoUrl,
         `${baseRender}/`
       ).href;
 
-      setVideoUrl(urlCompleta);
-      await salvarVideoNaBiblioteca(urlCompleta);
+      const respostaVideo = await fetch(urlCompleta, {
+        headers: tokenRender ? { Authorization: `Bearer ${tokenRender}` } : {}
+      });
+      if (!respostaVideo.ok) throw new Error('Não foi possível abrir o MP4 protegido.');
+      const blobVideo = await respostaVideo.blob();
+      const urlLocalVideo = URL.createObjectURL(blobVideo);
+      setVideoUrl(urlLocalVideo);
+      await salvarVideoNaBiblioteca(urlCompleta, tokenRender, blobVideo);
     } catch (erroServidor) {
       setMensagem(
         'Não foi possível exportar neste aparelho nem no servidor: ' +
@@ -708,6 +825,41 @@ export default function App() {
       );
     } finally {
       setGerando(false);
+    }
+  }
+
+  async function baixarLegendasProjeto() {
+    if (!cenas.length) {
+      setMensagem('Crie uma história primeiro para gerar legendas.');
+      return;
+    }
+
+    if (!VOICE_API_URL) {
+      setMensagem('Configure VITE_VOICE_API_URL para gerar legendas SRT.');
+      return;
+    }
+
+    try {
+      const resp = await fetch(`${VOICE_API_URL}/api/legendas`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scenes: cenas, sceneDurations })
+      });
+      const dados = await resp.json();
+      if (!resp.ok || !dados.sucesso || !dados.srt) {
+        throw new Error(dados.mensagem || 'Não foi possível gerar as legendas.');
+      }
+
+      const blob = new Blob([dados.srt], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(titulo || 'legendas').replace(/\s+/g, '-')}.srt`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setMensagem(`Legendas SRT geradas (${dados.blocos?.length || 0} blocos)!`);
+    } catch (erro) {
+      setMensagem(`Erro ao gerar legendas: ${erro.message}`);
     }
   }
 
@@ -778,6 +930,7 @@ export default function App() {
           ['projeto', 'Criar história'],
           ['editor', '✏️ Editar cenas'],
           ['previa', 'Prévia do vídeo'],
+          ['agentes', '🤖 Equipe IA'],
           ['videos', '📁 Meus vídeos'],
           ['conexoes', '🔌 Conexões de IA']
         ].map(([id, nome]) => (
@@ -809,6 +962,36 @@ export default function App() {
       )}
 
       {aba === 'conexoes' && <AIConnections />}
+
+      {aba === 'agentes' && (
+        <AgentsPanel
+          titulo={titulo}
+          ideia={ideia}
+          roteiroProprio={roteiroProprio}
+          genero={genero}
+          quantidadeCenas={quantidadeCenas}
+          provedorIA={provedorIA}
+          voz={voz}
+          personagens={personagensDaHistoria}
+          cenas={cenas}
+          sceneDurations={sceneDurations}
+          onAplicarResultado={res => {
+            if (Array.isArray(res.scenes) && res.scenes.length) {
+              const duracoes = Array.isArray(res.sceneDurations) && res.sceneDurations.length === res.scenes.length
+                ? res.sceneDurations
+                : res.scenes.map(c => Math.max(1, Number(c.durationInSeconds) || DURACAO_MINIMA_CENA));
+              setTitulo(res.title || titulo);
+              setCenas(res.scenes);
+              setSceneDurations(duracoes);
+              setDuracao(duracoes.reduce((a, b) => a + b, 0));
+              setAudioClips([]);
+              setVideoUrl('');
+              setAba('editor');
+              setMensagem(`✅ Direção da equipe aplicada (${res.scenes.length} cenas). Revise e gere a narração.`);
+            }
+          }}
+        />
+      )}
 
       {aba === 'inicio' && (
         <section style={{ textAlign: 'center' }}>
@@ -950,6 +1133,7 @@ export default function App() {
               <option value="gemini">Gemini (opção gratuita com limites)</option>
               <option value="openrouter">OpenRouter (opção gratuita / vários modelos)</option>
               <option value="groq">Groq (opção gratuita com limites)</option>
+              <option value="ollama">Ollama (servidor próprio — modelos abertos de texto)</option>
               <option value="anthropic">Claude — Anthropic (pago)</option>
               <option value="openai">OpenAI — GPT (pago)</option>
               <option value="mistral">Mistral AI (consulte plano)</option>
@@ -1001,7 +1185,10 @@ export default function App() {
               'Ficção científica',
               'Terror',
               'Infantil',
-              'Ação'
+              'Ação',
+              'Documentário',
+              'Publicidade',
+              'Educativo'
             ].map(x => (
               <option key={x}>{x}</option>
             ))}
@@ -1172,16 +1359,32 @@ export default function App() {
           {cenas.length === 0 ? (
             <p>Crie uma história primeiro para assistir à prévia.</p>
           ) : (
-            <Player
-              component={VideoComposition}
-              inputProps={propsPrevia}
-              durationInFrames={duracaoPreviaFrames}
-              compositionWidth={1920}
-              compositionHeight={1080}
-              fps={FPS}
-              controls
-              style={{ width: '100%', maxWidth: '100%' }}
-            />
+            <>
+              <Player
+                component={VideoComposition}
+                inputProps={propsPrevia}
+                durationInFrames={duracaoPreviaFrames}
+                compositionWidth={1920}
+                compositionHeight={1080}
+                fps={FPS}
+                controls
+                style={{ width: '100%', maxWidth: '100%' }}
+              />
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>
+                <button
+                  style={{ ...buttonStyle, background: '#0e7490' }}
+                  onClick={baixarLegendasProjeto}
+                >
+                  ⬇️ Baixar legendas SRT
+                </button>
+                <button
+                  style={{ ...buttonStyle, background: '#303c5c' }}
+                  onClick={() => setAba('agentes')}
+                >
+                  🛡️ Revisar com Guardião / 12 Agentes
+                </button>
+              </div>
+            </>
           )}
 
           {videoUrl && (
@@ -1218,7 +1421,7 @@ export default function App() {
           <h2>📁 Meus vídeos</h2>
           <p>Seus vídeos guardados neste aparelho e navegador.</p>
 
-          {videosSalvos.length === 0 ? (
+          {videosSalvos.length === 0 && videosNuvem.length === 0 ? (
             <div style={{
               background: '#18223b',
               padding: 22,
@@ -1237,7 +1440,7 @@ export default function App() {
             </div>
           ) : (
             <>
-              <p>{videosSalvos.length} vídeo(s) salvo(s)</p>
+              <p>{videosSalvos.length + videosNuvem.length} vídeo(s) disponível(is)</p>
 
               {videosSalvos.map(video => (
                 <article key={video.id} style={{
@@ -1293,6 +1496,22 @@ export default function App() {
                     >
                       🗑️ Excluir
                     </button>
+                  </div>
+                </article>
+              ))}
+              {videosNuvem.map(video => (
+                <article key={`cloud-${video.id}`} style={{
+                  background: '#18223b', padding: 15, borderRadius: 12, marginBottom: 18
+                }}>
+                  <h3>{video.titulo}</h3>
+                  <p style={{ color: '#aab4d0' }}>Armazenado com segurança na nuvem · {new Date(video.data).toLocaleString('pt-BR')}</p>
+                  {urlsNuvem[video.id] && <video src={urlsNuvem[video.id]} controls style={{ width: '100%', borderRadius: 10 }} />}
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+                    {!urlsNuvem[video.id] ? (
+                      <button style={buttonStyle} onClick={() => abrirVideoNuvem(video)}>▶️ Abrir vídeo</button>
+                    ) : (
+                      <a href={urlsNuvem[video.id]} download={`${video.titulo}.mp4`} style={{ ...buttonStyle, textDecoration: 'none' }}>⬇️ Baixar MP4</a>
+                    )}
                   </div>
                 </article>
               ))}

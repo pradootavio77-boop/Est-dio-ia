@@ -39,7 +39,10 @@ export async function salvarPersonagens(userId, personagens) {
     .eq('user_id', userId);
 
   if (ids.length) {
-    consulta = consulta.not('id', 'in', `(${ids.join(',')})`);
+    const idsSeguros = ids
+      .map(id => `"${String(id).replace(/"/g, '\\"')}"`)
+      .join(',');
+    consulta = consulta.not('id', 'in', `(${idsSeguros})`);
   }
 
   const { error } = await consulta;

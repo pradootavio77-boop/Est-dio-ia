@@ -20,7 +20,7 @@ function abrirBanco() {
   });
 }
 
-export async function listarVideos() {
+export async function listarVideos(userId = null) {
   const db = await abrirBanco();
 
   return new Promise((resolve, reject) => {
@@ -29,7 +29,9 @@ export async function listarVideos() {
 
     request.onsuccess = () => {
       resolve(
-        request.result.sort(
+        request.result.filter(video => userId
+          ? video.userId === userId
+          : !video.userId).sort(
           (a, b) => new Date(b.data) - new Date(a.data)
         )
       );
@@ -51,6 +53,7 @@ export async function salvarVideo(video) {
 
     transaction.objectStore(STORE_NAME).put({
       ...video,
+      userId: video.userId || null,
       id: video.id || (
         crypto.randomUUID
           ? crypto.randomUUID()
@@ -71,12 +74,21 @@ export async function salvarVideo(video) {
   });
 }
 
-export async function excluirVideo(id) {
+export async function excluirVideo(id, userId = null) {
   const db = await abrirBanco();
 
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, 'readwrite');
-    transaction.objectStore(STORE_NAME).delete(id);
+    const store = transaction.objectStore(STORE_NAME);
+    const request = store.get(id);
+    request.onsuccess = () => {
+      const video = request.result;
+      if (!video || (userId ? video.userId !== userId : Boolean(video.userId))) {
+        reject(new Error('Vídeo não encontrado para esta conta.'));
+        return;
+      }
+      store.delete(id);
+    };
 
     transaction.oncomplete = () => {
       resolve(true);
@@ -90,7 +102,7 @@ export async function excluirVideo(id) {
   });
 }
 
-export async function renomearVideo(id, novoTitulo) {
+export async function renomearVideo(id, novoTitulo, userId = null) {
   const db = await abrirBanco();
 
   return new Promise((resolve, reject) => {
@@ -99,8 +111,8 @@ export async function renomearVideo(id, novoTitulo) {
     const request = store.get(id);
 
     request.onsuccess = () => {
-      if (!request.result) {
-        reject(new Error('Vídeo não encontrado.'));
+      if (!request.result || (userId ? request.result.userId !== userId : Boolean(request.result.userId))) {
+        reject(new Error('Vídeo não encontrado para esta conta.'));
         return;
       }
 
