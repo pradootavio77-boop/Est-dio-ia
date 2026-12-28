@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { supabase } from './supabase.js';
+import { lerRespostaJson, mensagemDeErro } from './apiUtils.js';
 import Character3DPreview from './Character3DPreview.jsx';
 import {
   normalizarPersonagem,
@@ -196,12 +197,10 @@ export default function CharacterCreator({
         }
       );
 
-      const dados = await resposta.json();
+      const dados = await lerRespostaJson(resposta);
 
       if (!resposta.ok || !dados.sucesso || !dados.imagem) {
-        throw new Error(
-          dados.mensagem || 'Não foi possível gerar a imagem.'
-        );
+        throw new Error(mensagemDeErro(dados, resposta.status));
       }
 
       const imagemOriginal =

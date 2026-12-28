@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from './supabase.js';
+import { lerRespostaJson, mensagemDeErro } from './apiUtils.js';
 
 const API_URL = (
   (import.meta.env.VITE_VOICE_API_URL || '').replace(/\/$/, '') ||
@@ -136,10 +137,10 @@ export default function AIConnections() {
       }
     });
 
-    const dados = await resposta.json();
+    const dados = await lerRespostaJson(resposta);
 
     if (!resposta.ok || !dados.sucesso) {
-      throw new Error(dados.mensagem || 'Não foi possível completar a operação.');
+      throw new Error(mensagemDeErro(dados, resposta.status));
     }
 
     return dados;
@@ -155,7 +156,7 @@ export default function AIConnections() {
         try {
           const respCat = await fetch(`${API_URL}/api/ia/provedores`);
           if (respCat.ok) {
-            const dadosCat = await respCat.json();
+            const dadosCat = await lerRespostaJson(respCat);
             if (Array.isArray(dadosCat.provedores) && dadosCat.provedores.length) {
               setCatalogo(dadosCat.provedores);
             }

@@ -18,6 +18,11 @@ import {
   filtrarNuvemDuplicada,
   nomeArquivoDownload
 } from './libraryUtils.js';
+import {
+  lerRespostaJson,
+  mensagemDeErro,
+  validarTipoMidia
+} from './apiUtils.js';
 
 const FPS = 30;
 const DURACAO_MINIMA_CENA = 5;
@@ -192,7 +197,8 @@ export default function App({ userId } = {}) {
         headers: { Authorization: `Bearer ${token}` }
       });
       if (!resposta.ok) return;
-      const dados = await resposta.json();
+      const dados = await lerRespostaJson(resposta);
+      if (dados.sucesso === false) return;
       const nuvem = filtrarNuvemDuplicada(
         (dados.videos || []).map(video => ({
           id: video.id,
@@ -230,7 +236,17 @@ export default function App({ userId } = {}) {
       const resposta = await fetch(`${base}/api/videos/by-job/${encodeURIComponent(video.renderJobId)}/content`, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      if (!resposta.ok) throw new Error('Não foi possível abrir o vídeo da nuvem.');
+      if (!resposta.ok) {
+        let detalhe = '';
+        try {
+          const erro = await lerRespostaJson(resposta);
+          detalhe = mensagemDeErro(erro, resposta.status);
+        } catch {
+          detalhe = 'Não foi possível abrir o vídeo da nuvem.';
+        }
+        throw new Error(detalhe);
+      }
+      validarTipoMidia(resposta, 'video', 'A nuvem não retornou um arquivo de vídeo válido.');
       const blob = await resposta.blob();
       const url = URL.createObjectURL(blob);
       setUrlsNuvem(prev => {
@@ -254,6 +270,9 @@ export default function App({ userId } = {}) {
           headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {}
         });
         if (!resposta.ok) throw new Error('Não consegui baixar o vídeo para guardar.');
+        if (/^https?:/i.test(String(url || ''))) {
+          validarTipoMidia(resposta, 'video', 'O servidor não retornou um MP4 válido para guardar.');
+        }
         blob = await resposta.blob();
       }
 
@@ -445,20 +464,10 @@ export default function App({ userId } = {}) {
         })
       });
 
-      let dados;
-
-      try {
-        dados = await resposta.json();
-      } catch {
-        throw new Error('O servidor respondeu em um formato inesperado.');
-      }
+      const dados = await lerRespostaJson(resposta);
 
       if (!resposta.ok || dados.sucesso === false) {
-        throw new Error(
-          dados.mensagem ||
-          dados.erro ||
-          'Não consegui organizar o roteiro com a IA.'
-        );
+        throw new Error(mensagemDeErro(dados, resposta.status));
       }
 
       const cenasRecebidas = Array.isArray(dados.scenes)
@@ -610,11 +619,13 @@ export default function App({ userId } = {}) {
             body: JSON.stringify({ texto: partes[parteIndex], voz })
           });
 
-          const dados = await resposta.json();
+          const dados = await lerRespostaJson(resposta);
 
           if (!resposta.ok || !dados.sucesso || !dados.audioUrl) {
             throw new Error(
-              dados.mensagem || `Erro ao gerar o áudio da cena ${item.indice + 1}.`
+              dados.sucesso === false || !resposta.ok
+                ? mensagemDeErro(dados, resposta.status)
+                : `Erro ao gerar o áudio da cena ${item.indice + 1}.`
             );
           }
 
@@ -622,7 +633,17 @@ export default function App({ userId } = {}) {
           const respostaAudio = await fetch(srcRemoto, {
             headers: tokenVoz ? { Authorization: `Bearer ${tokenVoz}` } : {}
           });
-          if (!respostaAudio.ok) throw new Error('Não foi possível baixar o áudio protegido.');
+          if (!respostaAudio.ok) {
+            let detalhe = '';
+            try {
+              const erroAudio = await lerRespostaJson(respostaAudio);
+              detalhe = mensagemDeErro(erroAudio, respostaAudio.status);
+            } catch {
+              detalhe = 'Não foi possível baixar o áudio protegido.';
+            }
+            throw new Error(detalhe);
+          }
+          validarTipoMidia(respostaAudio, 'audio', 'O servidor não retornou um áudio válido.');
           const bytesAudio = new Uint8Array(await respostaAudio.arrayBuffer());
           let binarioAudio = '';
           for (let indice = 0; indice < bytesAudio.length; indice += 0x8000) {
@@ -810,15 +831,15 @@ export default function App({ userId } = {}) {
           headers: headersRender,
           body: JSON.stringify(payloadRender)
         });
-        const dados = await resposta.json();
+        const dados = await lerRespostaJson(resposta);
         if (!resposta.ok || !dados.sucesso) {
-          throw new Error(dados.mensagem || 'Erro ao gerar vídeo no servidor.');
+          throw new Error(mensagemDeErro(dados, resposta.status));
         }
         relativeVideoUrl = dados.videoUrl;
       } else {
-        const dadosJob = await respJob.json();
+        const dadosJob = await lerRespostaJson(respJob);
         if (!respJob.ok || !dadosJob.sucesso || !dadosJob.job?.id) {
-          throw new Error(dadosJob.mensagem || 'Erro ao enfileirar renderização no servidor.');
+          throw new Error(mensagemDeErro(dadosJob, respJob.status));
         }
 
         const jobId = dadosJob.job.id;
@@ -832,9 +853,9 @@ export default function App({ userId } = {}) {
           const respStatus = await fetch(`${baseRender}/api/render/jobs/${encodeURIComponent(jobId)}`, {
             headers: tokenRender ? { Authorization: `Bearer ${tokenRender}` } : {}
           });
-          const dadosStatus = await respStatus.json();
+          const dadosStatus = await lerRespostaJson(respStatus);
           if (!respStatus.ok || !dadosStatus.sucesso || !dadosStatus.job) {
-            throw new Error(dadosStatus.mensagem || 'Falha ao consultar progresso da renderização.');
+            throw new Error(mensagemDeErro(dadosStatus, respStatus.status));
           }
 
           const { status, progresso, videoUrl: urlJob, erro } = dadosStatus.job;
@@ -863,7 +884,17 @@ export default function App({ userId } = {}) {
       const respostaVideo = await fetch(urlCompleta, {
         headers: tokenRender ? { Authorization: `Bearer ${tokenRender}` } : {}
       });
-      if (!respostaVideo.ok) throw new Error('Não foi possível abrir o MP4 protegido.');
+      if (!respostaVideo.ok) {
+        let detalhe = '';
+        try {
+          const erroVideo = await lerRespostaJson(respostaVideo);
+          detalhe = mensagemDeErro(erroVideo, respostaVideo.status);
+        } catch {
+          detalhe = 'Não foi possível abrir o MP4 protegido.';
+        }
+        throw new Error(detalhe);
+      }
+      validarTipoMidia(respostaVideo, 'video', 'O servidor não retornou um MP4 válido.');
       const blobVideo = await respostaVideo.blob();
       const urlLocalVideo = URL.createObjectURL(blobVideo);
       setVideoUrl(urlLocalVideo);
@@ -895,9 +926,9 @@ export default function App({ userId } = {}) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ scenes: cenas, sceneDurations })
       });
-      const dados = await resp.json();
+      const dados = await lerRespostaJson(resp);
       if (!resp.ok || !dados.sucesso || !dados.srt) {
-        throw new Error(dados.mensagem || 'Não foi possível gerar as legendas.');
+        throw new Error(mensagemDeErro(dados, resp.status));
       }
 
       const blob = new Blob([dados.srt], { type: 'text/plain;charset=utf-8' });

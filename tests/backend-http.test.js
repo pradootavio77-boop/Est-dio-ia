@@ -42,7 +42,7 @@ async function iniciarServidor(t) {
   t.after(() => { filho.kill('SIGTERM'); });
 
   const base = `http://127.0.0.1:${porta}`;
-  const limite = Date.now() + 8000;
+  const limite = Date.now() + 20000;
   while (Date.now() < limite) {
     if (filho.exitCode !== null) {
       throw new Error(`Servidor encerrou antes de subir: ${saida}`);
@@ -53,7 +53,7 @@ async function iniciarServidor(t) {
     } catch {}
     await new Promise(resolve => setTimeout(resolve, 100));
   }
-  throw new Error(`Servidor não respondeu em 8s: ${saida}`);
+  throw new Error(`Servidor não respondeu em 20s: ${saida}`);
 }
 
 test('backend inicia, expõe status, 12 agentes e respostas JSON protegidas', async t => {

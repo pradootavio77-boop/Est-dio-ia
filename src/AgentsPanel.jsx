@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from './supabase.js';
+import { lerRespostaJson, mensagemDeErro } from './apiUtils.js';
 
 const API_URL = (
   (import.meta.env.VITE_VOICE_API_URL || '').replace(/\/$/, '') ||
@@ -68,13 +69,16 @@ export default function AgentsPanel({
 
     try {
       const resp = await fetch(`${API_URL}/api/agentes`);
-      const dados = await resp.json();
+      const dados = await lerRespostaJson(resp);
       if (resp.ok && dados.sucesso) {
         setAgentes(dados.agentes || []);
+      } else {
+        setErro(true);
+        setMensagem(mensagemDeErro(dados, resp.status));
       }
-    } catch {
+    } catch (e) {
       setErro(true);
-      setMensagem('Não consegui carregar a lista de agentes do servidor.');
+      setMensagem(e.message || 'Não consegui carregar a lista de agentes do servidor.');
     }
   }
 
@@ -86,7 +90,7 @@ export default function AgentsPanel({
       const resp = await fetch(`${API_URL}/api/agentes/execucoes`, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      const dados = await resp.json();
+      const dados = await lerRespostaJson(resp);
       if (resp.ok && dados.sucesso) {
         setHistorico(dados.execucoes || []);
       }
@@ -136,9 +140,9 @@ export default function AgentsPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(montarPayload())
       });
-      const dados = await resp.json();
+      const dados = await lerRespostaJson(resp);
       if (!resp.ok || !dados.sucesso) {
-        throw new Error(dados.mensagem || 'Erro ao montar o plano.');
+        throw new Error(mensagemDeErro(dados, resp.status));
       }
       setPlano(dados.plano);
       setMensagem(
@@ -184,9 +188,9 @@ export default function AgentsPanel({
         },
         body: JSON.stringify(montarPayload())
       });
-      const dados = await resp.json();
+      const dados = await lerRespostaJson(resp);
       if (!resp.ok || !dados.sucesso) {
-        throw new Error(dados.mensagem || 'Falha na execução da equipe.');
+        throw new Error(mensagemDeErro(dados, resp.status));
       }
 
       setResultado(dados);
