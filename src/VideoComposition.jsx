@@ -1,3 +1,4 @@
+import React from 'react';
 import {
   AbsoluteFill,
   Sequence,
@@ -8,266 +9,52 @@ import {
   Img
 } from 'remotion';
 import { Audio } from '@remotion/media';
+import Character2DRig from './Character2DRig.jsx';
+import SceneProps, { detectarPropsDaCena } from './SceneProps.jsx';
+import { identificarOrador } from './characterSchema.js';
 
-function Character({ character, frame, index, sceneFrame, action, talking }) {
-  const hairColors = {
-    Preto: '#17151c',
-    Castanho: '#59351f',
-    Loiro: '#e5bd55',
-    Ruivo: '#b84e27',
-    Colorido: '#9b55df'
-  };
+function AudioClipTrack({ clip }) {
+  const frame = useCurrentFrame();
+  const total = Math.max(1, clip.durationInFrames || 1);
+  const baseVol = Number.isFinite(Number(clip.volume)) ? Number(clip.volume) : 1;
+  const fadeIn = Math.max(0, Math.min(Number(clip.fadeInFrames) || 0, total));
+  const fadeOut = Math.max(0, Math.min(Number(clip.fadeOutFrames) || 0, total));
 
-  const clothes = {
-    Casual: '#3978d8',
-    Social: '#252b40',
-    Esportivo: '#20a879',
-    Fantasia: '#8c48c9',
-    Futurista: '#27b8d4'
-  };
-
-  const mouths = {
-    Feliz: 'M 83 116 Q 100 133 117 116',
-    Sério: 'M 85 121 L 115 121',
-    Triste: 'M 83 130 Q 100 112 117 130',
-    Surpreso: 'M 94 117 Q 100 139 106 117'
-  };
-
-  const skin = character.skin || '#c68658';
-  const hair = hairColors[character.hair] || hairColors.Preto;
-  const outfit = clothes[character.outfit] || clothes.Casual;
-
-  const speaking = talking && Math.sin(frame * 0.8 + index) > -0.25;
-  const mouth = speaking
-    ? `M 85 119 Q 100 ${125 + Math.abs(Math.sin(frame * 0.8)) * 13} 115 119`
-    : mouths[character.expression] || mouths.Feliz;
-
-  const step = Math.sin(frame / 5 + index * Math.PI);
-  const running = action === 'correr';
-  const walking = action === 'andar';
-
-  const bounce = running
-    ? Math.abs(step) * 12
-    : walking
-      ? Math.abs(step) * 5
-      : action === 'comemorar'
-        ? Math.abs(Math.sin(frame / 5)) * 17
-        : Math.sin(frame / 12 + index) * 5;
-
-  const armLeft = action === 'apontar'
-    ? -95 + Math.sin(frame / 8) * 8
-    : action === 'comemorar'
-      ? -145 + Math.sin(frame / 5) * 12
-      : running || walking
-        ? step * (running ? 38 : 24)
-        : action === 'conversar' || talking
-          ? Math.sin(frame / 7 + index) * 35
-          : Math.sin(frame / 18 + index) * 12;
-
-  const armRight = action === 'apontar'
-    ? 10
-    : action === 'comemorar'
-      ? 145 - Math.sin(frame / 5) * 12
-      : running || walking
-        ? -step * (running ? 38 : 24)
-        : action === 'conversar' || talking
-          ? -Math.sin(frame / 7 + index) * 35
-          : Math.sin(frame / 18 + index + 2) * 12;
-
-  const legLeft = running
-    ? step * 35
-    : walking
-      ? step * 22
-      : action === 'comemorar'
-        ? Math.sin(frame / 5) * 15
-        : 0;
-
-  const legRight = -legLeft;
-
-  const entrance = interpolate(
-    sceneFrame,
-    [0, 18],
-    [100, 0],
-    {
-      extrapolateRight: 'clamp',
-      easing: Easing.out(Easing.cubic)
-    }
-  );
-
-  const is3D = character.style === '3D';
-  const tilt = running
-    ? Math.sin(frame / 4 + index) * 6
-    : walking
-      ? Math.sin(frame / 6 + index) * 3
-      : action === 'apontar'
-        ? -4
-        : action === 'reagir'
-          ? Math.sin(frame / 5 + index) * 4
-          : speaking
-            ? Math.sin(frame / 6 + index) * 2.5
-            : Math.sin(frame / 20 + index) * 1.2;
-
-  const scaleTalk = speaking ? 1.03 + Math.abs(Math.sin(frame * 0.45)) * 0.025 : 1;
-
-  if (character.image) {
-    return (
-      <div style={{
-        textAlign: 'center',
-        color: 'white',
-        width: 340,
-        flexShrink: 0,
-        transform: `translateY(${bounce + entrance}px) rotate(${tilt}deg) scale(${scaleTalk})`,
-        transformOrigin: 'bottom center'
-      }}>
-        <div style={{
-          position: 'relative',
-          height: 410,
-          display: 'flex',
-          alignItems: 'flex-end',
-          justifyContent: 'center'
-        }}>
-          <div style={{
-            position: 'absolute',
-            bottom: 8,
-            width: 190,
-            height: 22,
-            borderRadius: '50%',
-            background: 'rgba(0,0,0,0.42)',
-            filter: 'blur(6px)'
-          }} />
-          <Img
-            src={character.image}
-            style={{
-              maxWidth: '100%',
-              maxHeight: 400,
-              objectFit: 'contain',
-              borderRadius: 18,
-              boxShadow: speaking
-                ? `0 0 28px ${character.accentColor || '#7547ff'}`
-                : '0 14px 30px rgba(0,0,0,0.45)',
-              position: 'relative',
-              zIndex: 1
-            }}
-          />
-        </div>
-
-        <h2 style={{
-          fontSize: 30,
-          margin: '10px 0 0',
-          textShadow: '0 3px 8px #000'
-        }}>
-          {character.name}
-        </h2>
-
-        <p style={{ opacity: .85, fontSize: 17, margin: '4px 0 0' }}>
-          {character.style} • {character.outfit}
-        </p>
-      </div>
-    );
+  let mult = 1;
+  if (fadeIn > 0 && frame < fadeIn) {
+    mult = frame / fadeIn;
+  }
+  if (fadeOut > 0 && frame > total - fadeOut) {
+    mult = Math.min(mult, Math.max(0, (total - frame) / fadeOut));
   }
 
-  return (
-    <div style={{
-      textAlign: 'center',
-      color: 'white',
-      transform: `translateY(${bounce + entrance}px)`,
-      width: 280,
-      flexShrink: 0
-    }}>
-      <svg viewBox="0 0 200 300" width="100%" height="340">
-        <defs>
-          <linearGradient id={`skin-${index}`} x1="0" x2="1" y1="0" y2="1">
-            <stop offset="0%" stopColor={skin} />
-            <stop offset="100%" stopColor="#80513b" />
-          </linearGradient>
-          <linearGradient id={`clothes-${index}`} x1="0" x2="1">
-            <stop offset="0%" stopColor={outfit} />
-            <stop offset="100%" stopColor="#17213b" />
-          </linearGradient>
-        </defs>
-
-        <ellipse cx="100" cy="275" rx="65" ry="10" fill="#000" opacity=".3" />
-
-        <g transform={`rotate(${legLeft} 85 220)`}>
-          <path d="M 85 215 L 78 267" stroke="#26334b" strokeWidth="19" strokeLinecap="round" />
-          <path d="M 78 267 L 62 271" stroke="#f2f2f2" strokeWidth="13" strokeLinecap="round" />
-        </g>
-
-        <g transform={`rotate(${legRight} 115 220)`}>
-          <path d="M 115 215 L 122 267" stroke="#26334b" strokeWidth="19" strokeLinecap="round" />
-          <path d="M 122 267 L 138 271" stroke="#f2f2f2" strokeWidth="13" strokeLinecap="round" />
-        </g>
-
-        <path d="M 25 255 Q 30 174 100 168 Q 170 174 175 255 Z"
-          fill={is3D ? `url(#clothes-${index})` : outfit} />
-
-        <g transform={`rotate(${armLeft} 42 184)`}>
-          <path d="M 42 184 Q 20 207 25 238" stroke={skin} strokeWidth="18" strokeLinecap="round" fill="none" />
-          <circle cx="25" cy="238" r="9" fill={skin} />
-        </g>
-
-        <g transform={`rotate(${armRight} 158 184)`}>
-          <path d="M 158 184 Q 180 207 175 238" stroke={skin} strokeWidth="18" strokeLinecap="round" fill="none" />
-          <circle cx="175" cy="238" r="9" fill={skin} />
-        </g>
-
-        <rect x="85" y="148" width="30" height="35" rx="12" fill={skin} />
-        <ellipse cx="54" cy="100" rx="12" ry="19" fill={skin} />
-        <ellipse cx="146" cy="100" rx="12" ry="19" fill={skin} />
-        <ellipse cx="100" cy="100" rx="48" ry="64"
-          fill={is3D ? `url(#skin-${index})` : skin} />
-
-        <path
-          d="M 52 91 Q 42 25 100 30 Q 158 25 148 91 Q 137 63 121 66 Q 94 45 74 70 Q 60 73 52 91 Z"
-          fill={hair}
-        />
-
-        <ellipse cx="82" cy="99" rx="5" ry="7" fill="#171717" />
-        <ellipse cx="118" cy="99" rx="5" ry="7" fill="#171717" />
-        <circle cx="84" cy="97" r="1.7" fill="white" />
-        <circle cx="120" cy="97" r="1.7" fill="white" />
-        <path d="M 72 87 Q 82 80 91 87" stroke="#39251e" strokeWidth="3" fill="none" />
-        <path d="M 109 87 Q 119 80 128 87" stroke="#39251e" strokeWidth="3" fill="none" />
-        <path d="M 100 101 L 95 113 Q 100 117 105 113" stroke="#875c48" strokeWidth="2" fill="none" />
-
-        <path d={mouth} stroke="#762f38" strokeWidth="3"
-          strokeLinecap="round" fill={speaking ? '#762f38' : 'none'} />
-
-        {is3D && (
-          <ellipse cx="78" cy="75" rx="12" ry="5" fill="white" opacity=".18" />
-        )}
-      </svg>
-
-      <h2 style={{
-        fontSize: 30,
-        margin: 0,
-        textShadow: '0 3px 8px #000'
-      }}>
-        {character.name}
-      </h2>
-
-      <p style={{ opacity: .8, fontSize: 17 }}>
-        {character.style} • {character.outfit}
-      </p>
-    </div>
-  );
+  return <Audio src={clip.src} volume={Math.max(0, baseVol * mult)} />;
 }
 
+/**
+ * Composição cinematográfica Full HD 1080p (1920x1080 / 30fps) do MOTION STUDIO:
+ * - Rig 2D articulado real (Character2DRig) com caminhada/corrida em deslocamento real
+ * - Lip-sync seletivo: apenas o personagem orador fala enquanto outros ouvem/reagem
+ * - Cenários e objetos animados (SceneProps)
+ * - Câmera cinematográfica (zoom_in, zoom_out, pan_esquerda, pan_direita, tracking, drama_push, estatico)
+ * - Transições (fade, corte, zoom) e fade-in/fade-out de áudio (voz, música e SFX)
+ * - Suporte opcional a legendas queimadas (showSubtitles)
+ */
 export default function VideoComposition({
-  title = 'Meu vídeo',
-  background = '#101a35',
+  title = 'MOTION STUDIO',
+  background = '#0a0a0a',
   characters = [],
   scenes = [],
   audioClips = [],
-  sceneDurations = []
+  sceneDurations = [],
+  showSubtitles = true,
+  subtitles = []
 }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
-  const durations = scenes.map((_, index) =>
-    Math.max(1, Math.round(
-      (Number(sceneDurations[index]) || 5) * fps
-    ))
+  const durations = scenes.map((scene, index) =>
+    Math.max(1, Math.round((Number(sceneDurations[index] ?? scene?.durationInSeconds) || 5) * fps))
   );
 
   let accumulatedFrames = 0;
@@ -280,7 +67,6 @@ export default function VideoComposition({
       sceneStartFrame = accumulatedFrames;
       break;
     }
-
     accumulatedFrames += durations[i];
     sceneIndex = Math.min(i + 1, scenes.length - 1);
     sceneStartFrame = accumulatedFrames;
@@ -294,233 +80,314 @@ export default function VideoComposition({
   const activeScene = scenes[sceneIndex] || null;
   const framesPerScene = durations[sceneIndex] || fps * 5;
   const sceneFrame = Math.max(0, frame - sceneStartFrame);
+  const progress = Math.min(1, sceneFrame / Math.max(1, framesPerScene));
 
-  const sceneText = [
-    activeScene?.name,
-    activeScene?.description,
-    activeScene?.dialogue
-  ].join(' ').toLowerCase();
+  // Filtra apenas os personagens atribuídos a esta cena (ou todos se não houver filtro)
+  const sceneChars = Array.isArray(activeScene?.characterIds) && activeScene.characterIds.length
+    ? characters.filter(c => activeScene.characterIds.includes(c.id))
+    : characters;
+  const charsVisiveis = sceneChars.length ? sceneChars : characters;
 
-  const talking = Boolean(activeScene?.dialogue);
+  // Orador real desta cena: evita todos os personagens movendo a boca ao mesmo tempo
+  const oradorId = identificarOrador(activeScene, charsVisiveis);
+  const dialogueText = String(activeScene?.dialogue || '');
 
-  const action = activeScene?.action ||
+  const sceneText = [activeScene?.name, activeScene?.description, activeScene?.dialogue]
+    .join(' ')
+    .toLowerCase();
+
+  const baseAction = activeScene?.action ||
     (/correndo|correr|fugindo/.test(sceneText)
       ? 'correr'
       : /andando|caminhando/.test(sceneText)
         ? 'andar'
-        : talking
-          ? 'conversar'
-          : 'parado');  const transicao = activeScene?.transicao || 'fade';
+        : /comemor/.test(sceneText)
+          ? 'comemorar'
+          : /sentad/.test(sceneText)
+            ? 'sentar'
+            : dialogueText
+              ? 'conversar'
+              : 'parado');
+
+  const transicao = activeScene?.transicao || 'fade';
   const cameraTipo = activeScene?.camera || 'zoom_in';
+  const modoPersonagem = activeScene?.characterRenderMode || 'rig_2d';
 
   const fadeIn = transicao === 'corte'
     ? 1
-    : interpolate(
-        sceneFrame,
-        [0, 12],
-        [0, 1],
-        { extrapolateRight: 'clamp' }
-      );
+    : interpolate(sceneFrame, [0, 12], [0, 1], { extrapolateRight: 'clamp' });
 
   const fadeOut = transicao === 'corte'
     ? 1
-    : interpolate(
-        sceneFrame,
-        [Math.max(0, framesPerScene - 12), framesPerScene],
-        [1, 0],
-        { extrapolateLeft: 'clamp' }
-      );
+    : interpolate(sceneFrame, [Math.max(0, framesPerScene - 12), framesPerScene], [1, 0], { extrapolateLeft: 'clamp' });
 
   const sceneOpacity = Math.min(fadeIn, fadeOut);
 
   const zoomBase = cameraTipo === 'zoom_out'
-    ? interpolate(sceneFrame, [0, framesPerScene], [1.22, 0.92], {
-        extrapolateRight: 'clamp',
-        easing: Easing.inOut(Easing.cubic)
-      })
-    : cameraTipo === 'estatico'
-      ? 1
-      : interpolate(sceneFrame, [0, framesPerScene], [0.92, 1.2], {
-          extrapolateRight: 'clamp',
-          easing: Easing.inOut(Easing.cubic)
-        });
+    ? interpolate(sceneFrame, [0, framesPerScene], [1.18, 0.96], { extrapolateRight: 'clamp', easing: Easing.inOut(Easing.cubic) })
+    : cameraTipo === 'drama_push'
+      ? interpolate(sceneFrame, [0, framesPerScene], [1.0, 1.32], { extrapolateRight: 'clamp', easing: Easing.in(Easing.cubic) })
+      : cameraTipo === 'estatico'
+        ? 1
+        : interpolate(sceneFrame, [0, framesPerScene], [0.96, 1.12], { extrapolateRight: 'clamp', easing: Easing.inOut(Easing.cubic) });
 
   const zoomTransicao = transicao === 'zoom'
-    ? interpolate(sceneFrame, [0, 12], [0.85, 1], { extrapolateRight: 'clamp' })
+    ? interpolate(sceneFrame, [0, 14], [0.82, 1], { extrapolateRight: 'clamp' })
     : 1;
 
   const zoom = zoomBase * zoomTransicao;
 
   const cameraX = cameraTipo === 'pan_esquerda'
-    ? interpolate(sceneFrame, [0, framesPerScene], [45, -45], { extrapolateRight: 'clamp' })
+    ? interpolate(sceneFrame, [0, framesPerScene], [55, -55], { extrapolateRight: 'clamp' })
     : cameraTipo === 'pan_direita'
-      ? interpolate(sceneFrame, [0, framesPerScene], [-45, 45], { extrapolateRight: 'clamp' })
-      : cameraTipo === 'estatico'
-        ? 0
-        : Math.sin(sceneFrame / 55) * 12;
+      ? interpolate(sceneFrame, [0, framesPerScene], [-55, 55], { extrapolateRight: 'clamp' })
+      : cameraTipo === 'tracking'
+        ? interpolate(sceneFrame, [0, framesPerScene], [-75, 75], { extrapolateRight: 'clamp' })
+        : cameraTipo === 'estatico'
+          ? 0
+          : Math.sin(sceneFrame / 58) * 10;
 
-  const cameraY = cameraTipo === 'estatico' ? 0 : Math.cos(sceneFrame / 65) * 6;
+  const cameraY = cameraTipo === 'estatico' ? 0 : Math.cos(sceneFrame / 68) * 5;
+
+  // Deslocamento real horizontal durante caminhada/corrida
+  const deslocamentoPalco = baseAction === 'correr'
+    ? interpolate(progress, [0, 1], [-190, 190])
+    : baseAction === 'andar'
+      ? interpolate(progress, [0, 1], [-120, 120])
+      : 0;
+
+  const propsCena = detectarPropsDaCena(activeScene || {});
+  const tempoAtualSeg = frame / Math.max(1, fps);
+  const legendaExterna = Array.isArray(subtitles)
+    ? subtitles.find(b => tempoAtualSeg >= b.inicio && tempoAtualSeg <= b.fim)?.texto
+    : '';
+  const legendaAtiva = showSubtitles
+    ? (legendaExterna || activeScene?.legendaCustom || activeScene?.dialogue || '')
+    : '';
+
+  const sceneBg = activeScene?.background || background || '#0a0a0a';
 
   return (
-    <AbsoluteFill style={{
-      background: activeScene?.background || background,
-      overflow: 'hidden'
-    }}>
+    <AbsoluteFill style={{ background: sceneBg, overflow: 'hidden' }}>
+      {/* Faixas de áudio com fade-in/fade-out (voz + música Sonic + SFX) */}
       {audioClips.map((clip, index) => (
-        <Sequence
-          key={index}
-          from={clip.fromFrame}
-          durationInFrames={clip.durationInFrames}
-        >
-          <Audio src={clip.src} volume={clip.volume ?? 1} />
+        <Sequence key={index} from={clip.fromFrame} durationInFrames={clip.durationInFrames}>
+          <AudioClipTrack clip={clip} />
         </Sequence>
       ))}
 
-      <AbsoluteFill style={{
-        background: `
-          radial-gradient(circle at 50% 40%, rgba(255,255,255,.12), transparent 50%),
-          linear-gradient(135deg, ${activeScene?.background || background}, #080d1c)
-        `
-      }} />
+      {/* Iluminação de estúdio cinematográfico */}
+      <AbsoluteFill
+        style={{
+          background: `radial-gradient(circle at 50% 34%, rgba(255,255,255,0.16), transparent 55%), linear-gradient(180deg, ${sceneBg} 0%, #050505 100%)`
+        }}
+      />
 
-      {/* Imagem escolhida para esta cena */}
+      {/* Imagem personalizada da cena (se anexada) */}
       {activeScene?.imageData && (
         <AbsoluteFill>
           <Img
             src={activeScene.imageData}
-            style={{
-              width: '100%',
-              height: '100%',
-              objectFit: 'cover'
-            }}
+            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
           />
-          <AbsoluteFill style={{
-            background: 'rgba(0,0,0,.22)'
-          }} />
+          <AbsoluteFill style={{ background: 'rgba(0,0,0,0.34)' }} />
         </AbsoluteFill>
       )}
 
-      <AbsoluteFill style={{
-        opacity: .15,
-        backgroundImage: 'radial-gradient(white 1px, transparent 1px)',
-        backgroundSize: '65px 65px'
-      }} />
+      {/* Textura sutil de película e profundidade */}
+      <AbsoluteFill
+        style={{
+          opacity: 0.08,
+          backgroundImage: 'radial-gradient(rgba(255,255,255,0.9) 1px, transparent 1px)',
+          backgroundSize: '72px 72px'
+        }}
+      />
 
-      <div style={{
-        position: 'absolute',
-        inset: 0,
-        background: 'linear-gradient(to bottom, rgba(0,0,0,.45), transparent 35%, transparent 70%, rgba(0,0,0,.6))'
-      }} />
+      {/* Cenários e objetos animados com parallax */}
+      <SceneProps props={propsCena} frame={sceneFrame} fps={fps} />
 
-      <div style={{
-        position: 'absolute',
-        top: 0,
-        height: 55,
-        width: '100%',
-        background: '#000',
-        zIndex: 5
-      }} />
+      {/* Vinheta cinematográfica */}
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          background: 'radial-gradient(circle at center, transparent 48%, rgba(0,0,0,0.68) 100%)',
+          pointerEvents: 'none'
+        }}
+      />
 
-      <div style={{
-        position: 'absolute',
-        bottom: 0,
-        height: 55,
-        width: '100%',
-        background: '#000',
-        zIndex: 5
-      }} />
+      {/* Barras widescreen cinematográficas */}
+      <div style={{ position: 'absolute', top: 0, height: 48, width: '100%', background: '#000', zIndex: 5 }} />
+      <div style={{ position: 'absolute', bottom: 0, height: 48, width: '100%', background: '#000', zIndex: 5 }} />
 
-      <div style={{
-        position: 'absolute',
-        top: 75,
-        width: '100%',
-        textAlign: 'center',
-        color: 'white',
-        fontSize: 58,
-        fontWeight: 900,
-        textShadow: '0 5px 15px #000',
-        zIndex: 3,
-        opacity: sceneOpacity
-      }}>
-        {activeScene?.name || title}
+      {/* Cabeçalho discreto da cena */}
+      <div
+        style={{
+          position: 'absolute',
+          top: 66,
+          left: 64,
+          right: 64,
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          color: '#fff',
+          zIndex: 4,
+          opacity: sceneOpacity
+        }}
+      >
+        <div>
+          <div style={{ fontSize: 16, letterSpacing: '0.2em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.58)' }}>
+            {title} • Cena {sceneIndex + 1}/{Math.max(1, scenes.length)}
+          </div>
+          <div style={{ fontSize: 44, fontWeight: 800, letterSpacing: '-0.02em', textShadow: '0 4px 18px rgba(0,0,0,0.8)' }}>
+            {activeScene?.name || title}
+          </div>
+        </div>
+        <div style={{ fontSize: 15, letterSpacing: '0.16em', color: 'rgba(255,255,255,0.55)', fontFamily: 'monospace' }}>
+          1080P • {fps}FPS
+        </div>
       </div>
 
-      <AbsoluteFill style={{
-        justifyContent: 'center',
-        alignItems: 'center',
-        paddingTop: 100,
-        paddingBottom: 190,
-        boxSizing: 'border-box',
-        transform: `translate(${cameraX}px, ${cameraY}px) scale(${zoom})`,
-        transformOrigin: 'center center',
-        opacity: sceneOpacity
-      }}>
-        <div style={{
-          display: 'flex',
-          justifyContent: 'center',
+      {/* Palco de personagens articulados com câmera */}
+      <AbsoluteFill
+        style={{
+          justifyContent: 'flex-end',
           alignItems: 'center',
-          gap: 35
-        }}>
-          {characters.map((character, index) => (
-            <Character
-              key={character.id || index}
-              character={character}
-              frame={frame}
-              index={index}
-              sceneFrame={sceneFrame}
-              action={action}
-              talking={talking}
-            />
-          ))}
+          paddingBottom: 205,
+          boxSizing: 'border-box',
+          transform: `translate(${cameraX}px, ${cameraY}px) scale(${zoom})`,
+          transformOrigin: 'center 62%',
+          opacity: sceneOpacity,
+          zIndex: 3
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'center',
+            alignItems: 'flex-end',
+            gap: charsVisiveis.length > 2 ? 40 : 95,
+            transform: `translateX(${deslocamentoPalco}px)`
+          }}
+        >
+          {charsVisiveis.map((character, index) => {
+            const ehOrador = Boolean(dialogueText) && String(character.id) === oradorId;
+            const acaoDoPersonagem = ehOrador && baseAction === 'parado' ? 'conversar' : baseAction;
+            const exprCena = activeScene?.expression || character.expression;
+            const usarImagemEstatica = modoPersonagem === 'imagem_ia' && Boolean(character.image);
+            const facing = charsVisiveis.length > 1 && index >= charsVisiveis.length / 2 ? -1 : 1;
+
+            if (usarImagemEstatica) {
+              const entrance = interpolate(sceneFrame, [0, 14], [48, 0], { extrapolateRight: 'clamp', easing: Easing.out(Easing.cubic) });
+              return (
+                <div
+                  key={character.id || index}
+                  style={{
+                    textAlign: 'center',
+                    transform: `translateY(${entrance}px) scale(${ehOrador ? 1.04 : 0.96})`,
+                    opacity: dialogueText && !ehOrador ? 0.78 : 1
+                  }}
+                >
+                  <Img
+                    src={character.image}
+                    style={{
+                      maxHeight: 420,
+                      maxWidth: 320,
+                      objectFit: 'contain',
+                      borderRadius: 16,
+                      boxShadow: ehOrador ? '0 0 36px rgba(255,255,255,0.35)' : '0 18px 32px rgba(0,0,0,0.6)'
+                    }}
+                  />
+                  <div style={{ color: '#fff', fontSize: 20, fontWeight: 700, marginTop: 8 }}>{character.name}</div>
+                </div>
+              );
+            }
+
+            return (
+              <div
+                key={character.id || index}
+                style={{
+                  transform: `scale(${ehOrador ? 1.05 : dialogueText ? 0.96 : 1})`,
+                  opacity: dialogueText && !ehOrador ? 0.88 : 1
+                }}
+              >
+                <Character2DRig
+                  character={character}
+                  frame={sceneFrame}
+                  fps={fps}
+                  action={acaoDoPersonagem}
+                  expression={exprCena}
+                  dialogue={ehOrador ? dialogueText : ''}
+                  talking={ehOrador}
+                  index={index}
+                  facing={facing}
+                  height={440}
+                  showLabel
+                />
+              </div>
+            );
+          })}
         </div>
       </AbsoluteFill>
 
-      {activeScene?.description && (
-        <div style={{
-          position: 'absolute',
-          bottom: 195,
-          left: '8%',
-          width: '84%',
-          color: 'white',
-          fontSize: 27,
-          fontWeight: 600,
-          textAlign: 'center',
-          textShadow: '0 3px 10px #000',
-          opacity: sceneOpacity,
-          zIndex: 3
-        }}>
+      {/* Descrição visual discreta quando não houver fala */}
+      {activeScene?.description && !legendaAtiva && (
+        <div
+          style={{
+            position: 'absolute',
+            bottom: 78,
+            left: '10%',
+            width: '80%',
+            color: 'rgba(255,255,255,0.88)',
+            fontSize: 26,
+            fontWeight: 500,
+            textAlign: 'center',
+            textShadow: '0 3px 14px #000',
+            opacity: sceneOpacity,
+            zIndex: 4
+          }}
+        >
           {activeScene.description}
         </div>
       )}
 
-      {activeScene?.dialogue && (
-        <div style={{
-          position: 'absolute',
-          bottom: 75,
-          left: '8%',
-          width: '84%',
-          boxSizing: 'border-box',
-          padding: '20px 28px',
-          borderRadius: 22,
-          background: 'rgba(5, 10, 25, .92)',
-          border: '2px solid rgba(255,255,255,.5)',
-          color: 'white',
-          fontSize: 29,
-          fontWeight: 'bold',
-          textAlign: 'center',
-          opacity: sceneOpacity,
-          zIndex: 4
-        }}>
-          💬 {activeScene.dialogue}
+      {/* Legenda queimada sincronizada */}
+      {legendaAtiva && (
+        <div
+          style={{
+            position: 'absolute',
+            bottom: 70,
+            left: '10%',
+            width: '80%',
+            boxSizing: 'border-box',
+            padding: '16px 28px',
+            borderRadius: 12,
+            background: 'rgba(0,0,0,0.82)',
+            border: '1px solid rgba(255,255,255,0.22)',
+            color: '#ffffff',
+            fontSize: 30,
+            fontWeight: 700,
+            lineHeight: 1.32,
+            textAlign: 'center',
+            whiteSpace: 'pre-line',
+            textShadow: '0 2px 8px rgba(0,0,0,0.9)',
+            opacity: sceneOpacity,
+            zIndex: 4
+          }}
+        >
+          {legendaAtiva}
         </div>
       )}
 
-      <AbsoluteFill style={{
-        background: '#000',
-        opacity: 1 - sceneOpacity,
-        pointerEvents: 'none',
-        zIndex: 6
-      }} />
+      {/* Transição para preto */}
+      <AbsoluteFill
+        style={{
+          background: '#000',
+          opacity: 1 - sceneOpacity,
+          pointerEvents: 'none',
+          zIndex: 6
+        }}
+      />
     </AbsoluteFill>
   );
 }

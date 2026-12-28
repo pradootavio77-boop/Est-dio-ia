@@ -7,9 +7,12 @@ import {
   moverItem,
   normalizarDuracoes
 } from './sceneUtils.js';
+import { ACOES_ANIMACAO, EXPRESSOES_DISPONIVEIS } from './characterSchema.js';
+import { PROPS_DISPONIVEIS } from './SceneProps.jsx';
 
 export default function EditorCenas({
   cenas = [],
+  personagens = [],
   onChange,
   sceneDurations = [],
   onDurationsChange
@@ -17,183 +20,87 @@ export default function EditorCenas({
   const [enviandoImagem, setEnviandoImagem] = useState(null);
   const [mensagemImagem, setMensagemImagem] = useState({});
 
-  const estilo = {
-    width: '100%',
-    padding: 12,
-    margin: '8px 0 14px',
-    boxSizing: 'border-box',
-    borderRadius: 8,
-    border: '1px solid #394565',
-    background: '#101a35',
-    color: 'white',
-    fontSize: 15
-  };
-
-  const botao = {
-    padding: '10px 14px',
-    border: 0,
-    borderRadius: 8,
-    background: '#7547ff',
-    color: 'white',
-    fontWeight: 'bold',
-    cursor: 'pointer'
-  };
+  function duracoesAlinhadas() {
+    return normalizarDuracoes(sceneDurations, cenas.length, DURACAO_PADRAO_CENA);
+  }
 
   function atualizarCena(indice, campo, valor) {
-    const novasCenas = cenas.map((cena, i) =>
-      i === indice ? { ...cena, [campo]: valor } : cena
-    );
+    onChange(cenas.map((cena, i) => (i === indice ? { ...cena, [campo]: valor } : cena)));
+  }
 
-    onChange(novasCenas);
+  function alternarPersonagemCena(indice, personagemId) {
+    const cena = cenas[indice];
+    const todosIds = personagens.map(p => p.id);
+    const atuais = Array.isArray(cena.characterIds) && cena.characterIds.length
+      ? cena.characterIds
+      : todosIds;
+    const nova = atuais.includes(personagemId)
+      ? atuais.filter(id => id !== personagemId)
+      : [...atuais, personagemId];
+    atualizarCena(indice, 'characterIds', nova);
+  }
+
+  function alternarPropCena(indice, propId) {
+    const cena = cenas[indice];
+    const atuais = Array.isArray(cena.props) ? cena.props : [];
+    const nova = atuais.includes(propId)
+      ? atuais.filter(id => id !== propId)
+      : [...atuais, propId];
+    atualizarCena(indice, 'props', nova);
   }
 
   function prepararImagem(arquivo) {
     return new Promise((resolve, reject) => {
       if (!arquivo) {
-        reject(new Error('Nenhum arquivo foi selecionado.'));
+        reject(new Error('Nenhum arquivo selecionado.'));
         return;
       }
-
       const leitor = new FileReader();
-
       leitor.onload = () => {
         const imagem = new Image();
-
         imagem.onload = () => {
-          try {
-            const limite = 1280;
-            const proporcao = Math.min(
-              1,
-              limite / Math.max(imagem.width, imagem.height)
-            );
-
-            const largura = Math.max(
-              1,
-              Math.round(imagem.width * proporcao)
-            );
-
-            const altura = Math.max(
-              1,
-              Math.round(imagem.height * proporcao)
-            );
-
-            const canvas = document.createElement('canvas');
-            canvas.width = largura;
-            canvas.height = altura;
-
-            const contexto = canvas.getContext('2d');
-
-            if (!contexto) {
-              reject(new Error('Não consegui preparar esta imagem.'));
-              return;
-            }
-
-            contexto.drawImage(imagem, 0, 0, largura, altura);
-
-            const resultado = canvas.toDataURL('image/jpeg', 0.78);
-
-            if (!resultado || resultado.length < 100) {
-              reject(new Error('A imagem não pôde ser convertida.'));
-              return;
-            }
-
-            resolve(resultado);
-          } catch (erro) {
-            reject(new Error('Erro ao preparar a imagem.'));
-          }
+          const limite = 1280;
+          const proporcao = Math.min(1, limite / Math.max(imagem.width, imagem.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(imagem.width * proporcao));
+          canvas.height = Math.max(1, Math.round(imagem.height * proporcao));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return reject(new Error('Erro ao preparar imagem.'));
+          ctx.drawImage(imagem, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.8));
         };
-
-        imagem.onerror = () => {
-          reject(new Error(
-            'O celular não conseguiu abrir este formato de imagem. Tente uma foto JPG ou PNG.'
-          ));
-        };
-
+        imagem.onerror = () => reject(new Error('Formato inválido. Use JPG, PNG ou WEBP.'));
         imagem.src = leitor.result;
       };
-
-      leitor.onerror = () => {
-        reject(new Error('Não consegui ler o arquivo escolhido.'));
-      };
-
+      leitor.onerror = () => reject(new Error('Erro ao ler arquivo.'));
       leitor.readAsDataURL(arquivo);
     });
   }
 
   async function escolherImagem(indice, arquivo) {
-    if (!arquivo) {
-      setMensagemImagem(atual => ({
-        ...atual,
-        [indice]: 'Nenhum arquivo foi recebido.'
-      }));
-      return;
-    }
-
-    setMensagemImagem(atual => ({
-      ...atual,
-      [indice]: `Arquivo recebido: ${arquivo.name || 'imagem'}`
-    }));
-
+    if (!arquivo) return;
     setEnviandoImagem(indice);
-
     try {
       const imagemPreparada = await prepararImagem(arquivo);
-
-      const novasCenas = cenas.map((cena, i) =>
-        i === indice
-          ? {
-              ...cena,
-              imageData: imagemPreparada,
-              imageSource: 'upload'
-            }
-          : cena
+      onChange(
+        cenas.map((cena, i) =>
+          i === indice ? { ...cena, imageData: imagemPreparada, imageSource: 'upload' } : cena
+        )
       );
-
-      onChange(novasCenas);
-
-      setMensagemImagem(atual => ({
-        ...atual,
-        [indice]: 'Imagem adicionada com sucesso!'
-      }));
+      setMensagemImagem(atual => ({ ...atual, [indice]: 'Imagem adicionada com sucesso.' }));
     } catch (erro) {
-      setMensagemImagem(atual => ({
-        ...atual,
-        [indice]: erro.message || 'Não consegui carregar a imagem.'
-      }));
+      setMensagemImagem(atual => ({ ...atual, [indice]: erro.message || 'Erro ao carregar imagem.' }));
     } finally {
       setEnviandoImagem(null);
     }
   }
 
-  function removerImagem(indice) {
-    const novasCenas = cenas.map((cena, i) =>
-      i === indice
-        ? {
-            ...cena,
-            imageData: '',
-            imageSource: ''
-          }
-        : cena
-    );
-
-    onChange(novasCenas);
-
-    setMensagemImagem(atual => ({
-      ...atual,
-      [indice]: 'Imagem removida.'
-    }));
-  }
-
   function moverCena(indice, direcao) {
     const destino = indice + direcao;
-
     if (destino < 0 || destino >= cenas.length) return;
-
     onChange(moverItem(cenas, indice, direcao));
-
     if (onDurationsChange) {
-      const duracoesAtuais = normalizarDuracoes(sceneDurations, cenas.length);
-      onDurationsChange(moverItem(duracoesAtuais, indice, direcao));
+      onDurationsChange(moverItem(duracoesAlinhadas(), indice, direcao));
     }
   }
 
@@ -202,366 +109,298 @@ export default function EditorCenas({
       alert('O vídeo precisa ter pelo menos uma cena.');
       return;
     }
-
     if (!window.confirm('Deseja excluir esta cena?')) return;
-
     onChange(cenas.filter((_, i) => i !== indice));
-
     if (onDurationsChange) {
-      const duracoesAtuais = normalizarDuracoes(sceneDurations, cenas.length);
-      onDurationsChange(duracoesAtuais.filter((_, i) => i !== indice));
+      onDurationsChange(duracoesAlinhadas().filter((_, i) => i !== indice));
     }
   }
 
   function adicionarCena() {
-    const sufixo = typeof crypto !== 'undefined' && crypto.randomUUID
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-
+    const id = globalThis.crypto?.randomUUID ? `cena-${crypto.randomUUID()}` : `cena-${Date.now()}`;
     const novaCena = {
-      id: `cena-${sufixo}`,
+      id,
       name: `Cena ${cenas.length + 1}`,
       description: '',
       dialogue: '',
+      speakerId: personagens[0]?.id || '',
+      characterIds: personagens.map(p => p.id),
       action: 'parado',
+      expression: 'Feliz',
+      characterRenderMode: 'rig_2d',
       camera: 'zoom_in',
       transicao: 'fade',
+      props: [],
+      background: '#141414',
+      imageData: '',
+      imageSource: '',
       legendaCustom: '',
       notaAudio: '',
-      durationInSeconds: DURACAO_PADRAO_CENA,
-      background: '#172554',
-      imageData: '',
-      imageSource: ''
+      durationInSeconds: DURACAO_PADRAO_CENA
     };
-
     onChange([...cenas, novaCena]);
-
     if (onDurationsChange) {
-      onDurationsChange(
-        normalizarDuracoes(
-          [...sceneDurations, DURACAO_PADRAO_CENA],
-          cenas.length + 1
-        )
-      );
+      onDurationsChange([...duracoesAlinhadas(), DURACAO_PADRAO_CENA]);
     }
   }
 
   function alterarDuracao(indice, valor) {
     if (!onDurationsChange) return;
-
-    const novasDuracoes = normalizarDuracoes(sceneDurations, cenas.length);
+    const novasDuracoes = duracoesAlinhadas();
     novasDuracoes[indice] = limitarDuracao(valor, DURACAO_PADRAO_CENA);
-
     onDurationsChange(novasDuracoes);
   }
 
+  const duracaoTotal = duracoesAlinhadas().reduce((a, b) => a + b, 0);
+
   return (
-    <section style={{
-      maxWidth: 800,
-      margin: 'auto',
-      color: 'white'
-    }}>
-      <h2>✏️ Editor de cenas</h2>
-
-      <p style={{ color: '#b8c4df' }}>
-        Edite textos, falas, cores, duração e imagens de cada cena.
-      </p>
-
-      <div style={{
-        background: '#18223b',
-        padding: 14,
-        borderRadius: 10,
-        marginBottom: 20
-      }}>
-        <strong>{cenas.length} cena(s) no projeto</strong>
+    <section className="ms-section" style={{ maxWidth: 920, margin: '0 auto' }}>
+      <div className="ms-page-head">
+        <div>
+          <span className="ms-eyebrow">Timeline & Direção</span>
+          <h2 className="ms-title">Editor de cenas</h2>
+          <p className="ms-subtitle">
+            Edite individualmente roteiro, personagens, orador (lip-sync), animações, objetos de cenário, câmera, duração, áudio e legendas.
+          </p>
+        </div>
+        <div className="ms-badge">{cenas.length} cena(s) • {duracaoTotal.toFixed(1)}s</div>
       </div>
 
-      {cenas.map((cena, indice) => (
-        <article
-          key={cena.id || indice}
-          style={{
-            background: '#18223b',
-            border: '1px solid #394565',
-            borderRadius: 12,
-            padding: 16,
-            marginBottom: 18
-          }}
-        >
-          <div style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: 10,
-            flexWrap: 'wrap'
-          }}>
-            <h3>🎬 Cena {indice + 1}</h3>
+      {cenas.map((cena, indice) => {
+        const idsCena = Array.isArray(cena.characterIds) && cena.characterIds.length
+          ? cena.characterIds
+          : personagens.map(p => p.id);
+        const propsCena = Array.isArray(cena.props) ? cena.props : [];
 
-            <div style={{ display: 'flex', gap: 6 }}>
-              <button
-                style={botao}
-                disabled={indice === 0}
-                onClick={() => moverCena(indice, -1)}
-              >
-                ↑
-              </button>
-
-              <button
-                style={botao}
-                disabled={indice === cenas.length - 1}
-                onClick={() => moverCena(indice, 1)}
-              >
-                ↓
-              </button>
-
-              <button
-                style={{ ...botao, background: '#b83d55' }}
-                onClick={() => excluirCena(indice)}
-              >
-                🗑️
-              </button>
+        return (
+          <article key={cena.id || indice} className="ms-card" style={{ marginBottom: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span className="ms-badge light">Cena {indice + 1}</span>
+                <strong style={{ fontSize: 16 }}>{cena.name || `Cena ${indice + 1}`}</strong>
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button type="button" className="ms-pill" disabled={indice === 0} onClick={() => moverCena(indice, -1)}>↑</button>
+                <button type="button" className="ms-pill" disabled={indice === cenas.length - 1} onClick={() => moverCena(indice, 1)}>↓</button>
+                <button type="button" className="ms-pill" style={{ color: '#fca5a5', borderColor: 'rgba(239,68,68,0.4)' }} onClick={() => excluirCena(indice)}>Excluir</button>
+              </div>
             </div>
-          </div>
 
-          <label>Nome da cena</label>
-          <input
-            value={cena.name || ''}
-            onChange={e =>
-              atualizarCena(indice, 'name', e.target.value)
-            }
-            style={estilo}
-          />
-
-          <label>Descrição e narração</label>
-          <textarea
-            value={cena.description || ''}
-            onChange={e =>
-              atualizarCena(indice, 'description', e.target.value)
-            }
-            rows={4}
-            placeholder="Descreva o que acontece nesta cena..."
-            style={estilo}
-          />
-
-          <label>Falas dos personagens</label>
-          <textarea
-            value={cena.dialogue || ''}
-            onChange={e =>
-              atualizarCena(indice, 'dialogue', e.target.value)
-            }
-            rows={3}
-            placeholder="Personagem: escreva a fala aqui..."
-            style={estilo}
-          />
-
-          <label>Ação dos personagens</label>
-          <select
-            value={cena.action || 'parado'}
-            onChange={e =>
-              atualizarCena(indice, 'action', e.target.value)
-            }
-            style={estilo}
-          >
-            <option value="parado">Parado</option>
-            <option value="conversar">Conversar</option>
-            <option value="reagir">Reagir</option>
-            <option value="apontar">Apontar</option>
-            <option value="andar">Andar</option>
-            <option value="correr">Correr</option>
-            <option value="comemorar">Comemorar</option>
-          </select>
-
-          <label>Movimento de câmera</label>
-          <select
-            value={cena.camera || 'zoom_in'}
-            onChange={e =>
-              atualizarCena(indice, 'camera', e.target.value)
-            }
-            style={estilo}
-          >
-            <option value="zoom_in">Aproximar (Zoom in)</option>
-            <option value="zoom_out">Afastar (Zoom out)</option>
-            <option value="pan_esquerda">Deslizar para esquerda</option>
-            <option value="pan_direita">Deslizar para direita</option>
-            <option value="estatico">Câmera parada</option>
-          </select>
-
-          <label>Transição da cena</label>
-          <select
-            value={cena.transicao || 'fade'}
-            onChange={e =>
-              atualizarCena(indice, 'transicao', e.target.value)
-            }
-            style={estilo}
-          >
-            <option value="fade">Fade suave</option>
-            <option value="corte">Corte direto</option>
-            <option value="zoom">Zoom</option>
-          </select>
-
-          <label>Legenda personalizada (opcional — substitui o texto automático no SRT/vídeo)</label>
-          <textarea
-            value={cena.legendaCustom || ''}
-            onChange={e =>
-              atualizarCena(indice, 'legendaCustom', e.target.value)
-            }
-            rows={2}
-            placeholder="Deixe vazio para usar a fala e descrição automaticamente..."
-            style={estilo}
-          />
-
-          <label>Nota de música / efeito sonoro (planejamento)</label>
-          <input
-            value={cena.notaAudio || ''}
-            onChange={e =>
-              atualizarCena(indice, 'notaAudio', e.target.value)
-            }
-            placeholder="Ex.: trilha calma, passos leves, vento..."
-            style={estilo}
-          />
-
-          <label>Cor de fundo da cena</label>
-          <input
-            type="color"
-            value={cena.background || '#172554'}
-            onChange={e =>
-              atualizarCena(indice, 'background', e.target.value)
-            }
-            style={{
-              display: 'block',
-              width: 70,
-              height: 45,
-              margin: '10px 0 18px'
-            }}
-          />           <div style={{
-            background: '#101a35',
-            padding: 14,
-            borderRadius: 10,
-            margin: '15px 0'
-          }}>
-            <h3>🖼️ Imagem desta cena</h3>
-
-            {cena.imageData ? (
-              <>
-                <img
-                  src={cena.imageData}
-                  alt={`Imagem da cena ${indice + 1}`}
-                  style={{
-                    display: 'block',
-                    width: '100%',
-                    maxHeight: 260,
-                    objectFit: 'contain',
-                    borderRadius: 8,
-                    marginBottom: 12
-                  }}
+            <div className="ms-row-2">
+              <div>
+                <label className="ms-label">Nome da cena</label>
+                <input className="ms-input" value={cena.name || ''} onChange={e => atualizarCena(indice, 'name', e.target.value)} />
+              </div>
+              <div>
+                <label className="ms-label">Duração (segundos)</label>
+                <input
+                  type="number"
+                  className="ms-input"
+                  min={DURACAO_MINIMA_CENA}
+                  max={DURACAO_MAXIMA_CENA}
+                  value={limitarDuracao(sceneDurations[indice] ?? cena.durationInSeconds, DURACAO_PADRAO_CENA)}
+                  onChange={e => alterarDuracao(indice, e.target.value)}
                 />
+              </div>
+            </div>
 
-                <p style={{ color: '#64e6bb' }}>
-                  ✓ Imagem adicionada à cena!
-                </p>
+            <label className="ms-label">Descrição e narração</label>
+            <textarea
+              className="ms-textarea"
+              rows={3}
+              value={cena.description || ''}
+              onChange={e => atualizarCena(indice, 'description', e.target.value)}
+              placeholder="Descreva visualmente o que acontece nesta cena..."
+            />
 
-                <button
-                  style={{
-                    ...botao,
-                    background: '#b83d55',
-                    width: '100%',
-                    marginBottom: 10
-                  }}
-                  onClick={() => removerImagem(indice)}
+            <div className="ms-row-2">
+              <div>
+                <label className="ms-label">Personagem que fala (lip-sync)</label>
+                <select
+                  className="ms-select"
+                  value={cena.speakerId || ''}
+                  onChange={e => atualizarCena(indice, 'speakerId', e.target.value)}
                 >
-                  Remover imagem
-                </button>
-              </>
-            ) : (
-              <p style={{ color: '#b8c4df' }}>
-                Esta cena ainda não tem imagem.
-              </p>
+                  <option value="">Detectar pelo nome na fala</option>
+                  {personagens.map(p => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="ms-label">Expressão emocional</label>
+                <select
+                  className="ms-select"
+                  value={cena.expression || ''}
+                  onChange={e => atualizarCena(indice, 'expression', e.target.value)}
+                >
+                  <option value="">Padrão do personagem</option>
+                  {EXPRESSOES_DISPONIVEIS.map(exp => (
+                    <option key={exp} value={exp}>{exp}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <label className="ms-label">Fala / diálogo</label>
+            <textarea
+              className="ms-textarea"
+              rows={2}
+              value={cena.dialogue || ''}
+              onChange={e => atualizarCena(indice, 'dialogue', e.target.value)}
+              placeholder="Nome: escreva a fala aqui..."
+            />
+
+            {personagens.length > 0 && (
+              <div style={{ marginBottom: 14 }}>
+                <label className="ms-label">Personagens nesta cena</label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {personagens.map(p => {
+                    const ativo = idsCena.includes(p.id);
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className={`ms-pill ${ativo ? 'active' : ''}`}
+                        onClick={() => alternarPersonagemCena(indice, p.id)}
+                      >
+                        {ativo ? '✓ ' : ''}{p.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             )}
 
-            {mensagemImagem[indice] && (
-              <p style={{
-                color: mensagemImagem[indice].includes('sucesso')
-                  ? '#64e6bb'
-                  : '#ffd166',
-                overflowWrap: 'anywhere'
-              }}>
-                {mensagemImagem[indice]}
-              </p>
-            )}
-            <div style={{
-              position: 'relative',
-              width: '100%',
-              marginTop: 12
-            }}>
-              <div style={{
-                ...botao,
-                width: '100%',
-                boxSizing: 'border-box',
-                padding: 15,
-                textAlign: 'center',
-                background: enviandoImagem === indice
-                  ? '#475569'
-                  : '#7547ff'
-              }}>
-                {enviandoImagem === indice
-                  ? 'Preparando imagem...'
-                  : '📱 Escolher imagem da galeria'}
+            <div className="ms-row-2">
+              <div>
+                <label className="ms-label">Ação / animação</label>
+                <select className="ms-select" value={cena.action || 'parado'} onChange={e => atualizarCena(indice, 'action', e.target.value)}>
+                  {ACOES_ANIMACAO.map(a => (
+                    <option key={a.id} value={a.id}>{a.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="ms-label">Modo do personagem na cena</label>
+                <select
+                  className="ms-select"
+                  value={cena.characterRenderMode || 'rig_2d'}
+                  onChange={e => atualizarCena(indice, 'characterRenderMode', e.target.value)}
+                >
+                  <option value="rig_2d">2D Articulado (movimento real)</option>
+                  <option value="imagem_ia">Imagem IA / estática (retrato)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="ms-row-2">
+              <div>
+                <label className="ms-label">Movimento de câmera</label>
+                <select className="ms-select" value={cena.camera || 'zoom_in'} onChange={e => atualizarCena(indice, 'camera', e.target.value)}>
+                  <option value="zoom_in">Aproximar (Zoom in)</option>
+                  <option value="zoom_out">Afastar (Zoom out)</option>
+                  <option value="pan_esquerda">Pan esquerda</option>
+                  <option value="pan_direita">Pan direita</option>
+                  <option value="tracking">Tracking lateral</option>
+                  <option value="drama_push">Drama push (intenso)</option>
+                  <option value="estatico">Câmera estática</option>
+                </select>
+              </div>
+              <div>
+                <label className="ms-label">Transição</label>
+                <select className="ms-select" value={cena.transicao || 'fade'} onChange={e => atualizarCena(indice, 'transicao', e.target.value)}>
+                  <option value="fade">Fade suave</option>
+                  <option value="corte">Corte seco</option>
+                  <option value="zoom">Zoom</option>
+                </select>
+              </div>
+            </div>
+
+            <div style={{ marginBottom: 14 }}>
+              <label className="ms-label">Objetos e elementos do cenário (opcional — se vazio, detecta pelo texto)</label>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {PROPS_DISPONIVEIS.map(pr => {
+                  const ativo = propsCena.includes(pr.id);
+                  return (
+                    <button
+                      key={pr.id}
+                      type="button"
+                      className={`ms-pill ${ativo ? 'active' : ''}`}
+                      onClick={() => alternarPropCena(indice, pr.id)}
+                    >
+                      {ativo ? '✓ ' : ''}{pr.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="ms-row-2">
+              <div>
+                <label className="ms-label">Legenda personalizada (opcional)</label>
+                <input
+                  className="ms-input"
+                  value={cena.legendaCustom || ''}
+                  onChange={e => atualizarCena(indice, 'legendaCustom', e.target.value)}
+                  placeholder="Substitui o texto automático no vídeo e SRT"
+                />
+              </div>
+              <div>
+                <label className="ms-label">Nota de música / SFX</label>
+                <input
+                  className="ms-input"
+                  value={cena.notaAudio || ''}
+                  onChange={e => atualizarCena(indice, 'notaAudio', e.target.value)}
+                  placeholder="Ex.: vento, passos, impacto suave..."
+                />
+              </div>
+            </div>
+
+            <div className="ms-card-inset" style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
+              <div>
+                <label className="ms-label">Cor base do cenário</label>
+                <input
+                  type="color"
+                  value={cena.background || '#141414'}
+                  onChange={e => atualizarCena(indice, 'background', e.target.value)}
+                  style={{ width: 64, height: 38, border: '1px solid #404040', borderRadius: 6, background: '#050505' }}
+                />
               </div>
 
-              <input
-                type="file"
-                accept="image/*"
-                disabled={enviandoImagem !== null}
-                aria-label="Escolher imagem da galeria"
-                onChange={e => {
-                  const arquivo = e.currentTarget.files?.[0];
-
-                  if (arquivo) {
-                    escolherImagem(indice, arquivo);
-                  } else {
-                    setMensagemImagem(atual => ({
-                      ...atual,
-                      [indice]: 'O celular não enviou nenhum arquivo.'
-                    }));
-                  }
-
-                  e.currentTarget.value = '';
-                }}
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  width: '100%',
-                  height: '100%',
-                  opacity: 0,
-                  cursor: 'pointer'
-                }}
-              />
+              <div style={{ flex: 1, minWidth: 200 }}>
+                <label className="ms-label">Imagem de fundo da cena (opcional)</label>
+                {cena.imageData ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <img src={cena.imageData} alt={`Cena ${indice + 1}`} style={{ width: 88, height: 50, objectFit: 'cover', borderRadius: 6 }} />
+                    <button
+                      type="button"
+                      className="ms-btn ms-btn-danger"
+                      onClick={() => onChange(cenas.map((c, i) => (i === indice ? { ...c, imageData: '', imageSource: '' } : c)))}
+                    >
+                      Remover
+                    </button>
+                  </div>
+                ) : (
+                  <label className="ms-btn ms-btn-secondary" style={{ cursor: 'pointer' }}>
+                    {enviandoImagem === indice ? 'Carregando...' : 'Escolher imagem'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={enviandoImagem !== null}
+                      onChange={e => { escolherImagem(indice, e.currentTarget.files?.[0]); e.currentTarget.value = ''; }}
+                      style={{ display: 'none' }}
+                    />
+                  </label>
+                )}
+                {mensagemImagem[indice] && <p className="ms-help" style={{ marginTop: 6 }}>{mensagemImagem[indice]}</p>}
+              </div>
             </div>
-          </div>
+          </article>
+        );
+      })}
 
-          <label>Duração da cena em segundos</label>
-          <input
-            type="number"
-            min={DURACAO_MINIMA_CENA}
-            max={DURACAO_MAXIMA_CENA}
-            value={sceneDurations[indice] || DURACAO_PADRAO_CENA}
-            onChange={e =>
-              alterarDuracao(indice, e.target.value)
-            }
-            style={estilo}
-          />
-        </article>
-      ))}
-
-      <button
-        style={{
-          ...botao,
-          width: '100%',
-          padding: 15,
-          background: '#168b73',
-          marginBottom: 20
-        }}
-        onClick={adicionarCena}
-      >
+      <button type="button" className="ms-btn ms-btn-primary ms-btn-block" onClick={adicionarCena}>
         + Adicionar nova cena
       </button>
     </section>

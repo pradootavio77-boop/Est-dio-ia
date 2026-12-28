@@ -111,9 +111,9 @@ export const AGENTES = [
     nome: 'Sonic',
     papel: 'Músicas e efeitos sonoros',
     descricao:
-      'Sugere clima musical, volume relativo e marcações temporais de efeitos sonoros (SFX). Ainda não há gerador de música/SFX externo integrado.',
-    modoExecucao: 'planejamento_local',
-    statusImplementacao: 'parcial_planejamento',
+      'Gera arquivos WAV reais (trilha musical instrumental procedural livre de royalties + SFX básicos por cena) com fades e volume de mixagem via /api/sonic/gerar; suporta Freesound opcional. Não gera música vocal de estúdio.',
+    modoExecucao: 'sintese_local_ou_externo',
+    statusImplementacao: 'ativo_local',
     requerIA: false,
     podeRodarEmParalelo: true,
     dependencias: ['cinema', 'voice'],

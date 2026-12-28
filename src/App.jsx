@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Player } from '@remotion/player';
 import { renderMediaOnWeb, canRenderMediaOnWeb } from '@remotion/web-renderer';
 import CharacterCreator from './CharacterCreator.jsx';
+import Character2DRig from './Character2DRig.jsx';
 import EditorCenas from './EditorCenas.jsx';
 import VideoComposition from './VideoComposition.jsx';
 import AIConnections from './AIConnections.jsx';
@@ -113,12 +114,15 @@ export default function App({ userId } = {}) {
   const [estiloVisual, setEstiloVisual] = useState('2D animado');
   const [quantidadeCenas, setQuantidadeCenas] = useState(5);
   const [provedorIA, setProvedorIA] = useState('gemini');
-  const [fundo, setFundo] = useState('#101a35');
+  const [fundo, setFundo] = useState('#0a0a0a');
   const [duracao, setDuracao] = useState(10);
   const [cenas, setCenas] = useState([]);
   const [sceneDurations, setSceneDurations] = useState([]);
   const [audioClips, setAudioClips] = useState([]);
   const [voz, setVoz] = useState('pt-BR-FranciscaNeural');
+  const [mostrarLegendasQueimadas, setMostrarLegendasQueimadas] = useState(true);
+  const [gerandoSonic, setGerandoSonic] = useState(false);
+  const [sonicPacote, setSonicPacote] = useState(null);
 
   const [mensagem, setMensagem] = useState('');
   const [gerando, setGerando] = useState(false);
@@ -811,7 +815,8 @@ export default function App({ userId } = {}) {
         characters: personagensDaHistoria,
         scenes: cenas,
         sceneDurations,
-        audioClips
+        audioClips,
+        showSubtitles: mostrarLegendasQueimadas
       };
 
       let relativeVideoUrl = '';
@@ -944,25 +949,125 @@ export default function App({ userId } = {}) {
     }
   }
 
+  async function gerarTrilhaSonic() {
+    if (!cenas.length) {
+      setMensagem('Crie uma história primeiro para gerar trilha e efeitos.');
+      return;
+    }
+    if (!VOICE_API_URL) {
+      setMensagem('Configure VITE_VOICE_API_URL para usar o Sonic.');
+      return;
+    }
+
+    setGerandoSonic(true);
+    setMensagem('Sonic sintetizando trilha instrumental e efeitos sonoros (WAV)...');
+    try {
+      const { data: sessao } = await supabase.auth.getSession();
+      const token = sessao?.session?.access_token || '';
+      const resp = await fetch(`${VOICE_API_URL}/api/sonic/gerar`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          genero,
+          scenes: cenas,
+          sceneDurations,
+          incluirMusica: true,
+          incluirSfx: true,
+          volumeMusica: 0.18,
+          volumeSfx: 0.25
+        })
+      });
+      const dados = await lerRespostaJson(resp);
+      if (!resp.ok || !dados.sucesso) {
+        throw new Error(mensagemDeErro(dados, resp.status));
+      }
+
+      const clipsComUrl = (dados.audioClips || []).map(clip => ({
+        ...clip,
+        src: new URL(clip.src, `${VOICE_API_URL}/`).href
+      }));
+
+      // Mantém narração/vozes já geradas e substitui apenas faixas antigas de música/SFX
+      setAudioClips(atual => [
+        ...atual.filter(c => c.tipo !== 'musica' && c.tipo !== 'sfx'),
+        ...clipsComUrl
+      ]);
+      setSonicPacote(dados);
+      setMensagem(
+        `Sonic pronto: ${dados.trilha ? 'trilha WAV' : 'sem trilha'} + ${(dados.sfx || []).length} SFX (${dados.licenca}).`
+      );
+    } catch (erro) {
+      setMensagem(`Erro no Sonic: ${erro.message}`);
+    } finally {
+      setGerandoSonic(false);
+    }
+  }
+
+  async function apagarVideoNuvem(video) {
+    if (!window.confirm(`Excluir permanentemente "${video.titulo}" da nuvem?`)) return;
+    try {
+      const { data: sessao } = await supabase.auth.getSession();
+      const token = sessao?.session?.access_token;
+      if (!token) throw new Error('Sua sessão expirou.');
+      const resp = await fetch(`${VOICE_API_URL}/api/videos/${encodeURIComponent(video.id)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const dados = await lerRespostaJson(resp);
+      if (!resp.ok || !dados.sucesso) throw new Error(mensagemDeErro(dados, resp.status));
+      setVideosNuvem(atual => atual.filter(v => v.id !== video.id));
+      setMensagem('Vídeo excluído da nuvem.');
+    } catch (erro) {
+      setMensagem(`Erro ao excluir vídeo da nuvem: ${erro.message}`);
+    }
+  }
+
+  async function renomearVideoNuvem(video) {
+    const novoTitulo = window.prompt('Novo nome do vídeo na nuvem:', video.titulo);
+    if (!novoTitulo || !novoTitulo.trim()) return;
+    try {
+      const { data: sessao } = await supabase.auth.getSession();
+      const token = sessao?.session?.access_token;
+      if (!token) throw new Error('Sua sessão expirou.');
+      const resp = await fetch(`${VOICE_API_URL}/api/videos/${encodeURIComponent(video.id)}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ titulo: novoTitulo.trim() })
+      });
+      const dados = await lerRespostaJson(resp);
+      if (!resp.ok || !dados.sucesso) throw new Error(mensagemDeErro(dados, resp.status));
+      setVideosNuvem(atual => atual.map(v => (v.id === video.id ? { ...v, titulo: novoTitulo.trim() } : v)));
+      setMensagem('Vídeo renomeado na nuvem.');
+    } catch (erro) {
+      setMensagem(`Erro ao renomear: ${erro.message}`);
+    }
+  }
+
   const inputStyle = {
     display: 'block',
     width: '100%',
-    padding: 12,
-    margin: '10px 0 18px',
+    padding: '11px 12px',
+    margin: '8px 0 16px',
     boxSizing: 'border-box',
     borderRadius: 8,
-    border: '1px solid #394565',
-    background: '#18223b',
-    color: 'white'
+    border: '1px solid #262626',
+    background: '#050505',
+    color: '#ffffff'
   };
 
   const buttonStyle = {
-    padding: 13,
-    border: 0,
-    borderRadius: 10,
-    background: '#7547ff',
-    color: 'white',
-    fontWeight: 'bold',
+    padding: '11px 16px',
+    border: '1px solid #404040',
+    borderRadius: 8,
+    background: '#ffffff',
+    color: '#050505',
+    fontWeight: 700,
     cursor: 'pointer'
   };
 
@@ -981,39 +1086,31 @@ export default function App({ userId } = {}) {
     characters: personagensDaHistoria,
     scenes: cenas,
     sceneDurations,
-    audioClips
+    audioClips,
+    showSubtitles: mostrarLegendasQueimadas
   };
 
   return (
-    <main style={{
-      minHeight: '100vh',
-      background: '#080d1c',
-      color: 'white',
-      fontFamily: 'Arial, sans-serif',
-      padding: 20
-    }}>
-      <header style={{ textAlign: 'center', marginBottom: 25 }}>
-        <h1>🎬 Estúdio IA</h1>
-        <p>Seu estúdio de criação de vídeos</p>
+    <div className="ms-shell">
+      <header className="ms-topbar">
+        <div className="ms-brand">
+          <span className="ms-brand-mark">M</span>
+          MOTION STUDIO
+        </div>
+        <div className="ms-meta">1080P · 30FPS · 2D/3D</div>
       </header>
 
-      <nav style={{
-        display: 'flex',
-        flexWrap: 'wrap',
-        gap: 8,
-        justifyContent: 'center',
-        marginBottom: 25
-      }}>
+      <nav className="ms-nav">
         {[
           ['inicio', 'Início'],
           ['personagens', 'Personagens'],
           ['criar', 'Criar personagem'],
-          ['projeto', 'Criar história'],
-          ['editor', '✏️ Editar cenas'],
-          ['previa', 'Prévia do vídeo'],
-          ['agentes', '🤖 Equipe IA'],
-          ['videos', '📁 Meus vídeos'],
-          ['conexoes', '🔌 Conexões de IA']
+          ['projeto', 'Roteiro & Cenas'],
+          ['editor', 'Editor'],
+          ['previa', 'Prévia & Exportar'],
+          ['agentes', 'Equipe IA'],
+          ['videos', 'Biblioteca'],
+          ['conexoes', 'Conexões IA']
         ].map(([id, nome]) => (
           <button
             key={id}
@@ -1021,25 +1118,18 @@ export default function App({ userId } = {}) {
               setAba(id);
               if (id === 'videos') carregarVideos();
             }}
-            style={{
-              ...buttonStyle,
-              background: aba === id ? '#7547ff' : '#202943'
-            }}
+            className={`ms-nav-btn ${aba === id ? 'active' : ''}`}
           >
             {nome}
           </button>
         ))}
       </nav>
 
+      <main className="ms-main">
       {mensagem && (
-        <p style={{
-          background: '#18223b',
-          padding: 12,
-          borderRadius: 8,
-          textAlign: 'center'
-        }}>
+        <div className="ms-alert" style={{ marginBottom: 18, textAlign: 'center' }}>
           {mensagem}
-        </p>
+        </div>
       )}
 
       {aba === 'conexoes' && <AIConnections />}
@@ -1069,22 +1159,54 @@ export default function App({ userId } = {}) {
               setAudioClips([]);
               setVideoUrl('');
               setAba('editor');
-              setMensagem(`✅ Direção da equipe aplicada (${res.scenes.length} cenas). Revise e gere a narração.`);
+              setMensagem(`Direção da equipe aplicada (${res.scenes.length} cenas). Revise e gere a narração/trilha.`);
             }
           }}
         />
       )}
 
       {aba === 'inicio' && (
-        <section style={{ textAlign: 'center' }}>
-          <h2>Bem-vindo ao Estúdio IA!</h2>
-          <p>Crie personagens, invente histórias e transforme tudo em vídeo.</p>
-          <button
-            style={buttonStyle}
-            onClick={() => setAba('projeto')}
-          >
-            Começar uma história
-          </button>
+        <section className="ms-section">
+          <div className="ms-hero">
+            <span className="ms-eyebrow">Plataforma de Animação Cinematográfica com IA</span>
+            <h1>Histórias reais em movimento, 2D e 3D.</h1>
+            <p>
+              Crie personagens articulados com expressões e sincronização labial, organize cenas com IA,
+              dirija câmeras cinematográficas, gere narração, trilha e legendas e exporte em Full HD 1080p.
+            </p>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+              <button className="ms-btn ms-btn-primary" onClick={() => setAba('projeto')}>
+                Criar nova história
+              </button>
+              <button className="ms-btn ms-btn-secondary" onClick={() => { setPersonagemEditando(null); setAba('criar'); }}>
+                Abrir estúdio de personagens
+              </button>
+            </div>
+          </div>
+
+          <div className="ms-grid-3" style={{ marginTop: 20 }}>
+            <div className="ms-card">
+              <span className="ms-badge">01 · Personagens</span>
+              <h3 className="ms-card-title" style={{ marginTop: 10 }}>Rigs 2D & 3D articulados</h3>
+              <p className="ms-help">
+                Personalize rosto, cabelo, corpo, cores, acessórios e expressões com animação real de braços, pernas, piscada e lip-sync.
+              </p>
+            </div>
+            <div className="ms-card">
+              <span className="ms-badge">02 · Direção</span>
+              <h3 className="ms-card-title" style={{ marginTop: 10 }}>Editor & 12 Agentes</h3>
+              <p className="ms-help">
+                Controle cenas, oradores, cenários, câmera, duração, trilha WAV procedural (Sonic), narração EdgeTTS e legendas SRT/VTT.
+              </p>
+            </div>
+            <div className="ms-card">
+              <span className="ms-badge">03 · Exportação</span>
+              <h3 className="ms-card-title" style={{ marginTop: 10 }}>Full HD 1080p MP4</h3>
+              <p className="ms-help">
+                Prévia imediata no navegador e fila de renderização com progresso e biblioteca persistente autenticada.
+              </p>
+            </div>
+          </div>
         </section>
       )}
 
@@ -1097,102 +1219,74 @@ export default function App({ userId } = {}) {
       )}
 
       {aba === 'personagens' && (
-        <section>
-          <h2>Meus personagens ({personagens.length})</h2>
+        <section className="ms-section">
+          <div className="ms-page-head">
+            <div>
+              <span className="ms-eyebrow">Elenco</span>
+              <h2 className="ms-title">Meus personagens ({personagens.length})</h2>
+              <p className="ms-subtitle">Salve, edite e reutilize seus personagens articulados em qualquer vídeo.</p>
+            </div>
+            <button
+              className="ms-btn ms-btn-primary"
+              onClick={() => { setPersonagemEditando(null); setAba('criar'); }}
+            >
+              + Novo personagem
+            </button>
+          </div>
 
           {personagens.length === 0 ? (
-            <p>Você ainda não criou personagens.</p>
+            <div className="ms-card" style={{ textAlign: 'center', padding: 36 }}>
+              <p className="ms-subtitle" style={{ margin: '0 auto 16px' }}>Você ainda não criou personagens.</p>
+              <button className="ms-btn ms-btn-primary" onClick={() => { setPersonagemEditando(null); setAba('criar'); }}>
+                Criar primeiro personagem
+              </button>
+            </div>
           ) : (
-            personagens.map((p, i) => (
-              <article key={p.id || i} style={{
-                background: '#18223b',
-                padding: 15,
-                borderRadius: 12,
-                marginBottom: 12,
-                display: 'flex',
-                gap: 14,
-                alignItems: 'flex-start',
-                flexWrap: 'wrap'
-              }}>
-                {p.image && (
-                  <img
-                    src={p.image}
-                    alt={p.name || 'Personagem'}
-                    style={{
-                      width: 96,
-                      height: 128,
-                      objectFit: 'contain',
-                      borderRadius: 10,
-                      background: '#101426',
-                      flexShrink: 0
-                    }}
-                  />
-                )}
-                <div style={{ flex: 1, minWidth: 200 }}>
-                  <h3 style={{ marginTop: 0 }}>{p.name || 'Personagem sem nome'}</h3>
-                  <p>{p.description || 'Sem descrição'}</p>
-                  <p style={{ fontSize: 13, color: '#b8c4df' }}>
-                    Estilo: {p.style || 'Não informado'}
-                    {p.bodyType ? ` • Porte: ${p.bodyType}` : ''}
-                    {p.outfit ? ` • Roupa: ${p.outfit}` : ''}
-                    {Array.isArray(p.versions) && p.versions.length > 0
-                      ? ` • ${p.versions.length} versão(ões)`
-                      : ''}
-                  </p>
-                  {Array.isArray(p.palette) && p.palette.length > 0 && (
-                    <div style={{ display: 'flex', gap: 5, marginBottom: 10 }}>
-                      {p.palette.map((cor, idx) => (
-                        <span
-                          key={`${cor}-${idx}`}
-                          title={cor}
-                          style={{
-                            width: 16,
-                            height: 16,
-                            borderRadius: '50%',
-                            background: cor,
-                            border: '1px solid rgba(255,255,255,0.4)'
-                          }}
-                        />
-                      ))}
-                    </div>
-                  )}
-
-                <div style={{
-                  display: 'flex',
-                  gap: 10,
-                  flexWrap: 'wrap'
-                }}>
-                  <button
-                    style={buttonStyle}
-                    onClick={() => {
-                      setPersonagemEditando(p);
-                      setAba('criar');
-                    }}
-                  >
-                    ✏️ Editar
-                  </button>
-
-                  <button
-                    style={{ ...buttonStyle, background: '#b83d55' }}
-                    onClick={() => excluirPersonagem(p.id)}
-                  >
-                    🗑️ Excluir
-                  </button>
-                </div>
-                </div>
-              </article>
-            ))
+            <div className="ms-grid-3">
+              {personagens.map((p, i) => (
+                <article key={p.id || i} className="ms-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div style={{
+                    height: 190,
+                    background: 'radial-gradient(circle at 50% 35%, #202020 0%, #090909 75%)',
+                    borderRadius: 10,
+                    border: '1px solid #262626',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    overflow: 'hidden'
+                  }}>
+                    {p.image ? (
+                      <img src={p.image} alt={p.name || 'Personagem'} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+                    ) : (
+                      <Character2DRig character={p} frame={15} fps={30} action="parado" height={170} index={i} />
+                    )}
+                  </div>
+                  <div>
+                    <h3 style={{ margin: '0 0 4px', fontSize: 17 }}>{p.name || 'Sem nome'}</h3>
+                    <p className="ms-meta" style={{ margin: '0 0 6px' }}>
+                      {p.style || '2D'} • {p.bodyType || 'Médio'} • {p.outfit || 'Casual'}
+                    </p>
+                    <p className="ms-help">{p.description || 'Personagem articulado pronto para animação.'}</p>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, marginTop: 'auto' }}>
+                    <button
+                      className="ms-btn ms-btn-secondary"
+                      style={{ flex: 1 }}
+                      onClick={() => { setPersonagemEditando(p); setAba('criar'); }}
+                    >
+                      Editar
+                    </button>
+                    <button
+                      className="ms-btn ms-btn-danger"
+                      onClick={() => excluirPersonagem(p.id)}
+                    >
+                      Excluir
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
           )}
-
-          <button
-            style={buttonStyle}
-            onClick={() => {
-              setPersonagemEditando(null);
-              setAba('criar');
-            }}
-          >
-            Adicionar personagem
-          </button>
         </section>
       )}
 
@@ -1209,6 +1303,7 @@ export default function App({ userId } = {}) {
           ) : (
             <EditorCenas
               cenas={cenas}
+              personagens={personagens}
               onChange={atualizarCenasEditadas}
               sceneDurations={sceneDurations}
               onDurationsChange={atualizarDuracoesEditadas}
@@ -1229,8 +1324,8 @@ export default function App({ userId } = {}) {
             rows={4}
             style={inputStyle}
           />          <div style={{
-            background: '#18223b',
-            border: '1px solid #394565',
+            background: '#0d0d0d',
+            border: '1px solid #262626',
             borderRadius: 12,
             padding: 16,
             margin: '18px 0'
@@ -1285,7 +1380,8 @@ export default function App({ userId } = {}) {
                 ...buttonStyle,
                 display: 'block',
                 width: '100%',
-                background: '#168b73',
+                background: '#ffffff',
+                color: '#050505',
                 opacity: gerandoRoteiro ? 0.7 : 1
               }}
               disabled={gerandoRoteiro}
@@ -1376,7 +1472,7 @@ export default function App({ userId } = {}) {
                 gap: 12,
                 padding: 12,
                 marginBottom: 8,
-                background: '#18223b',
+                background: '#0d0d0d',
                 borderRadius: 8,
                 cursor: 'pointer'
               }}>
@@ -1412,7 +1508,7 @@ export default function App({ userId } = {}) {
 
           {cenas.map((cena, i) => (
             <article key={cena.id || i} style={{
-              background: '#18223b',
+              background: '#0d0d0d',
               padding: 16,
               borderRadius: 12,
               marginTop: 12
@@ -1451,22 +1547,53 @@ export default function App({ userId } = {}) {
                   ...buttonStyle,
                   display: 'block',
                   width: '100%',
-                  marginBottom: 12,
-                  background: '#168b73'
+                  marginBottom: 10,
+                  background: '#1c1c1c',
+                  color: '#ffffff',
+                  border: '1px solid #404040'
                 }}
                 disabled={gerandoAudio}
                 onClick={gerarNarracao}
               >
                 {gerandoAudio
-                  ? '🎙️ Gerando narração...'
-                  : audioClips.length
-                    ? '🔄 Gerar narração novamente'
-                    : '🎙️ Gerar narração das cenas'}
+                  ? 'Gerando narração...'
+                  : audioClips.some(c => !c.tipo || c.tipo === 'voz')
+                    ? 'Gerar narração novamente'
+                    : 'Gerar narração das cenas (EdgeTTS)'}
               </button>
 
+              <button
+                style={{
+                  ...buttonStyle,
+                  display: 'block',
+                  width: '100%',
+                  marginBottom: 10,
+                  background: '#141414',
+                  color: '#ffffff',
+                  border: '1px solid #404040'
+                }}
+                disabled={gerandoSonic}
+                onClick={gerarTrilhaSonic}
+              >
+                {gerandoSonic
+                  ? 'Sonic gerando trilha e SFX...'
+                  : sonicPacote?.trilha
+                    ? 'Regerar trilha musical & SFX (Sonic WAV)'
+                    : 'Gerar trilha musical & SFX (Sonic WAV)'}
+              </button>
+
+              <label style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '10px 0 14px', cursor: 'pointer', fontSize: 13, color: '#d4d4d8' }}>
+                <input
+                  type="checkbox"
+                  checked={mostrarLegendasQueimadas}
+                  onChange={e => setMostrarLegendasQueimadas(e.target.checked)}
+                />
+                Exibir legendas queimadas diretamente no vídeo MP4
+              </label>
+
               {audioClips.length > 0 && (
-                <p style={{ color: '#64e6bb' }}>
-                  ✓ {audioClips.length} trechos de áudio gerados.
+                <p className="ms-meta" style={{ color: '#e5e5e5' }}>
+                  ✓ {audioClips.length} faixa(s) de áudio sincronizada(s) na timeline.
                 </p>
               )}
 
@@ -1474,23 +1601,26 @@ export default function App({ userId } = {}) {
                 style={{
                   ...buttonStyle,
                   width: '100%',
-                  marginTop: 8
+                  marginTop: 8,
+                  background: '#1c1c1c',
+                  color: '#ffffff',
+                  border: '1px solid #404040'
                 }}
                 onClick={() => setAba('previa')}
               >
-                Assistir prévia
+                Assistir prévia 1080p
               </button>
 
               <button
                 style={{
                   ...buttonStyle,
                   width: '100%',
-                  marginTop: 12
+                  marginTop: 10
                 }}
-                disabled={gerando || gerandoAudio}
+                disabled={gerando || gerandoAudio || gerandoSonic}
                 onClick={gerarVideo}
               >
-                {gerando ? 'Gerando...' : '🎥 Exportar vídeo MP4'}
+                {gerando ? 'Exportando...' : 'Exportar vídeo MP4 (Full HD 1080p)'}
               </button>
             </>
           )}
@@ -1498,171 +1628,175 @@ export default function App({ userId } = {}) {
       )}
 
       {aba === 'previa' && (
-        <section style={{ maxWidth: 1000, margin: 'auto' }}>
-          <h2>🎬 Prévia do vídeo</h2>
+        <section className="ms-section" style={{ maxWidth: 1000, margin: 'auto' }}>
+          <div className="ms-page-head">
+            <div>
+              <span className="ms-eyebrow">Monitor</span>
+              <h2 className="ms-title">Prévia do vídeo</h2>
+            </div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer', color: '#d4d4d8' }}>
+              <input
+                type="checkbox"
+                checked={mostrarLegendasQueimadas}
+                onChange={e => setMostrarLegendasQueimadas(e.target.checked)}
+              />
+              Legendas queimadas
+            </label>
+          </div>
 
           {cenas.length === 0 ? (
-            <p>Crie uma história primeiro para assistir à prévia.</p>
+            <div className="ms-card" style={{ textAlign: 'center', padding: 36 }}>
+              <p className="ms-subtitle" style={{ margin: '0 auto 14px' }}>Crie uma história primeiro para assistir à prévia.</p>
+              <button className="ms-btn ms-btn-primary" onClick={() => setAba('projeto')}>Ir para Roteiro & Cenas</button>
+            </div>
           ) : (
             <>
-              <Player
-                component={VideoComposition}
-                inputProps={propsPrevia}
-                durationInFrames={duracaoPreviaFrames}
-                compositionWidth={1920}
-                compositionHeight={1080}
-                fps={FPS}
-                controls
-                style={{ width: '100%', maxWidth: '100%' }}
-              />
+              <div className="ms-card" style={{ padding: 10, background: '#000' }}>
+                <Player
+                  component={VideoComposition}
+                  inputProps={propsPrevia}
+                  durationInFrames={duracaoPreviaFrames}
+                  compositionWidth={1920}
+                  compositionHeight={1080}
+                  fps={FPS}
+                  controls
+                  style={{ width: '100%', maxWidth: '100%', borderRadius: 8 }}
+                />
+              </div>
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>
-                <button
-                  style={{ ...buttonStyle, background: '#0e7490' }}
-                  onClick={baixarLegendasProjeto}
-                >
-                  ⬇️ Baixar legendas SRT
+                <button className="ms-btn ms-btn-primary" disabled={gerando || gerandoAudio} onClick={gerarVideo}>
+                  {gerando ? 'Exportando...' : 'Exportar MP4 1080p'}
                 </button>
-                <button
-                  style={{ ...buttonStyle, background: '#303c5c' }}
-                  onClick={() => setAba('agentes')}
-                >
-                  🛡️ Revisar com Guardião / 12 Agentes
+                <button className="ms-btn ms-btn-secondary" disabled={gerandoSonic} onClick={gerarTrilhaSonic}>
+                  {gerandoSonic ? 'Gerando...' : 'Gerar trilha & SFX (Sonic)'}
+                </button>
+                <button className="ms-btn ms-btn-secondary" onClick={baixarLegendasProjeto}>
+                  Baixar legendas SRT
+                </button>
+                <button className="ms-btn ms-btn-ghost" onClick={() => setAba('agentes')}>
+                  Revisar com 12 Agentes
                 </button>
               </div>
+
+              {sonicPacote?.trilha && (
+                <div className="ms-card" style={{ marginTop: 14 }}>
+                  <div className="ms-meta" style={{ marginBottom: 6 }}>
+                    SONIC • {sonicPacote.licenca}
+                  </div>
+                  <p className="ms-help" style={{ marginBottom: 8 }}>{sonicPacote.trilha.descricao}</p>
+                  <audio controls src={new URL(sonicPacote.trilha.audioUrl, `${VOICE_API_URL}/`).href} style={{ width: '100%' }} />
+                </div>
+              )}
             </>
           )}
 
           {videoUrl && (
-            <div style={{ marginTop: 20 }}>
-              <h3>Vídeo pronto!</h3>
+            <div className="ms-card" style={{ marginTop: 20 }}>
+              <h3 className="ms-card-title">Vídeo pronto (Full HD)</h3>
 
               <video
                 src={videoUrl}
                 controls
-                style={{ width: '100%', borderRadius: 12 }}
+                style={{ width: '100%', borderRadius: 10, background: '#000' }}
               />
 
-              <a
-                href={videoUrl}
-                download={nomeArquivoDownload(titulo)}
-                style={{
-                  display: 'block',
-                  marginTop: 15,
-                  color: '#a78bfa',
-                  fontWeight: 'bold'
-                }}
-              >
-                ⬇️ Baixar vídeo MP4
-              </a>
-
-              <p>Também tentamos guardar uma cópia em Meus vídeos.</p>
+              <div style={{ display: 'flex', gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
+                <a
+                  href={videoUrl}
+                  download={nomeArquivoDownload(titulo)}
+                  className="ms-btn ms-btn-primary"
+                >
+                  Baixar MP4
+                </a>
+                <button className="ms-btn ms-btn-secondary" onClick={() => setAba('videos')}>
+                  Ver na Biblioteca
+                </button>
+              </div>
             </div>
           )}
         </section>
       )}
 
       {aba === 'videos' && (
-        <section style={{ maxWidth: 900, margin: 'auto' }}>
-          <h2>📁 Meus vídeos</h2>
-          <p>Seus vídeos guardados neste aparelho e navegador.</p>
+        <section className="ms-section" style={{ maxWidth: 960, margin: 'auto' }}>
+          <div className="ms-page-head">
+            <div>
+              <span className="ms-eyebrow">Arquivo</span>
+              <h2 className="ms-title">Biblioteca de vídeos</h2>
+              <p className="ms-subtitle">Vídeos finais salvos localmente neste aparelho e na nuvem autenticada.</p>
+            </div>
+            <div className="ms-badge">{videosSalvos.length + videosNuvem.length} vídeo(s)</div>
+          </div>
 
           {videosSalvos.length === 0 && videosNuvem.length === 0 ? (
-            <div style={{
-              background: '#18223b',
-              padding: 22,
-              borderRadius: 12,
-              textAlign: 'center'
-            }}>
-              <h3>Nenhum vídeo salvo ainda</h3>
-              <p>Quando você exportar um vídeo, ele aparecerá aqui.</p>
-
-              <button
-                style={buttonStyle}
-                onClick={() => setAba('projeto')}
-              >
+            <div className="ms-card" style={{ textAlign: 'center', padding: 36 }}>
+              <h3 style={{ marginTop: 0 }}>Nenhum vídeo salvo ainda</h3>
+              <p className="ms-subtitle" style={{ margin: '0 auto 18px' }}>Quando você exportar um vídeo, ele aparecerá aqui.</p>
+              <button className="ms-btn ms-btn-primary" onClick={() => setAba('projeto')}>
                 Criar meu primeiro vídeo
               </button>
             </div>
           ) : (
             <>
-              <p>{videosSalvos.length + videosNuvem.length} vídeo(s) disponível(is)</p>
-
               {videosSalvos.map(video => (
-                <article key={video.id} style={{
-                  background: '#18223b',
-                  padding: 15,
-                  borderRadius: 12,
-                  marginBottom: 18
-                }}>
-                  <h3>{video.titulo}</h3>
-
-                  <p style={{ color: '#aab4d0' }}>
+                <article key={video.id} className="ms-card" style={{ marginBottom: 16 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+                    <h3 style={{ margin: 0 }}>{video.titulo}</h3>
+                    <span className="ms-badge">Local</span>
+                  </div>
+                  <p className="ms-help" style={{ marginBottom: 10 }}>
                     Salvo em: {new Date(video.data).toLocaleString('pt-BR')}
                   </p>
 
                   {urlsVideos[video.id] && (
-                    <video
-                      src={urlsVideos[video.id]}
-                      controls
-                      style={{ width: '100%', borderRadius: 10 }}
-                    />
+                    <video src={urlsVideos[video.id]} controls style={{ width: '100%', borderRadius: 10, background: '#000' }} />
                   )}
 
-                  <div style={{
-                    display: 'flex',
-                    gap: 8,
-                    flexWrap: 'wrap',
-                    marginTop: 12
-                  }}>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
                     {urlsVideos[video.id] && (
-                      <a
-                        href={urlsVideos[video.id]}
-                        download={nomeArquivoDownload(video.titulo)}
-                        style={{
-                          ...buttonStyle,
-                          textDecoration: 'none',
-                          display: 'inline-block'
-                        }}
-                      >
-                        ⬇️ Baixar
+                      <a href={urlsVideos[video.id]} download={nomeArquivoDownload(video.titulo)} className="ms-btn ms-btn-primary">
+                        Baixar MP4
                       </a>
                     )}
-
-                    <button
-                      style={buttonStyle}
-                      onClick={() => mudarNomeVideo(video)}
-                    >
-                      ✏️ Renomear
+                    <button className="ms-btn ms-btn-secondary" onClick={() => mudarNomeVideo(video)}>
+                      Renomear
                     </button>
-
-                    <button
-                      style={{ ...buttonStyle, background: '#b83d55' }}
-                      onClick={() => apagarVideo(video.id)}
-                    >
-                      🗑️ Excluir
+                    <button className="ms-btn ms-btn-danger" onClick={() => apagarVideo(video.id)}>
+                      Excluir
                     </button>
                   </div>
                 </article>
               ))}
               {videosNuvem.map(video => (
-                <article key={`cloud-${video.id}`} style={{
-                  background: '#18223b', padding: 15, borderRadius: 12, marginBottom: 18
-                }}>
-                  <h3>{video.titulo}</h3>
-                  <p style={{ color: '#aab4d0' }}>Armazenado com segurança na nuvem · {new Date(video.data).toLocaleString('pt-BR')}</p>
-                  {urlsNuvem[video.id] && <video src={urlsNuvem[video.id]} controls style={{ width: '100%', borderRadius: 10 }} />}
+                <article key={`cloud-${video.id}`} className="ms-card" style={{ marginBottom: 16 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+                    <h3 style={{ margin: 0 }}>{video.titulo}</h3>
+                    <span className="ms-badge light">Nuvem</span>
+                  </div>
+                  <p className="ms-help" style={{ marginBottom: 10 }}>
+                    Armazenado com segurança · {new Date(video.data).toLocaleString('pt-BR')}
+                  </p>
+                  {urlsNuvem[video.id] && <video src={urlsNuvem[video.id]} controls style={{ width: '100%', borderRadius: 10, background: '#000' }} />}
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
                     {!urlsNuvem[video.id] ? (
                       <button
-                        style={{ ...buttonStyle, opacity: abrindoNuvem === video.id ? 0.7 : 1 }}
+                        className="ms-btn ms-btn-primary"
                         disabled={abrindoNuvem === video.id}
                         onClick={() => abrirVideoNuvem(video)}
                       >
-                        {abrindoNuvem === video.id ? '⏳ Abrindo...' : '▶️ Abrir vídeo'}
+                        {abrindoNuvem === video.id ? 'Abrindo...' : 'Abrir vídeo'}
                       </button>
                     ) : (
-                      <a href={urlsNuvem[video.id]} download={nomeArquivoDownload(video.titulo)} style={{ ...buttonStyle, textDecoration: 'none' }}>⬇️ Baixar MP4</a>
+                      <a href={urlsNuvem[video.id]} download={nomeArquivoDownload(video.titulo)} className="ms-btn ms-btn-primary">
+                        Baixar MP4
+                      </a>
                     )}
+                    <button className="ms-btn ms-btn-secondary" onClick={() => renomearVideoNuvem(video)}>
+                      Renomear
+                    </button>
+                    <button className="ms-btn ms-btn-danger" onClick={() => apagarVideoNuvem(video)}>
+                      Excluir da nuvem
+                    </button>
                   </div>
                 </article>
               ))}
@@ -1670,6 +1804,7 @@ export default function App({ userId } = {}) {
           )}
         </section>
       )}
-    </main>
+      </main>
+    </div>
   );
 }

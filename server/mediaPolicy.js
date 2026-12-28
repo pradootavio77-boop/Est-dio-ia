@@ -74,7 +74,7 @@ export function prepararOpcoesRender(corpo = {}, { porta }) {
       personagem.image = midiaSegura(personagem.image, 'imagem', porta);
     }
     // Cores vão para atributos/estilos: só hexadecimal.
-    for (const campo of ['skin', 'accentColor']) {
+    for (const campo of ['skin', 'eyes', 'hairColor', 'outfitColor', 'pantsColor', 'shoeColor', 'accentColor']) {
       if (campo in personagem && !COR.test(personagem[campo])) delete personagem[campo];
     }
     return personagem;
@@ -98,7 +98,7 @@ export function prepararOpcoesRender(corpo = {}, { porta }) {
     })
     .filter(clip => clip.src);
 
-  return {
+  const opcoes = {
     title: String(corpo.title || 'Meu vídeo').slice(0, 200),
     background: COR.test(corpo.background) ? corpo.background : '#101a35',
     durationInSeconds: Math.min(1800, Math.max(1, Number(corpo.durationInSeconds) || 10)),
@@ -107,6 +107,19 @@ export function prepararOpcoesRender(corpo = {}, { porta }) {
     sceneDurations: lista(corpo.sceneDurations),
     audioClips
   };
+
+  if (typeof corpo.showSubtitles === 'boolean') {
+    opcoes.showSubtitles = corpo.showSubtitles;
+  }
+  if (Array.isArray(corpo.subtitles)) {
+    opcoes.subtitles = corpo.subtitles.slice(0, 500).map(b => ({
+      inicio: Number(b?.inicio) || 0,
+      fim: Number(b?.fim) || 0,
+      texto: String(b?.texto || '').slice(0, 300)
+    }));
+  }
+
+  return opcoes;
 }
 
 // Converte URLs locais geradas por prepararOpcoesRender em data: URIs, depois

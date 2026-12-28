@@ -1,189 +1,403 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { CORES_CABELO, CORES_ROUPA } from './characterSchema.js';
+import {
+  ACOES_ANIMACAO,
+  normalizarPersonagem,
+  resolverCorCabelo,
+  resolverCorRoupa
+} from './characterSchema.js';
 
-export default function Character3DPreview({ character }) {
+const CAMERA_PRESETS = [
+  { id: 'frente', label: 'Frente', pos: [0, 1.45, 4.4], look: [0, 1.18, 0] },
+  { id: 'tres_quartos', label: '3/4', pos: [2.4, 1.55, 3.6], look: [0, 1.18, 0] },
+  { id: 'perfil', label: 'Perfil', pos: [4.2, 1.42, 0.2], look: [0, 1.18, 0] },
+  { id: 'rosto', label: 'Rosto', pos: [0, 2.02, 1.65], look: [0, 1.98, 0] },
+  { id: 'corpo', label: 'Corpo inteiro', pos: [0, 1.25, 5.1], look: [0, 1.05, 0] }
+];
+
+/**
+ * Rig 3D articulado em tempo real (Three.js / WebGL) do MOTION STUDIO.
+ * - Membros em 2 segmentos: ombro -> cotovelo -> antebraço -> mão; quadril -> joelho -> canela -> sapato
+ * - Cabeça com orelhas, nariz, sobrancelhas emocionais, piscada e boca/lip-sync
+ * - 7 estilos de cabelo, 9 acessórios, proporções físicas e cores personalizadas
+ * - 9 animações reais e 5 ângulos de câmera cinematográficos
+ */
+export default function Character3DPreview({ character, initialPose = 'parado' }) {
   const containerRef = useRef(null);
-  const poseRef = useRef('parado');
-  const [pose, setPose] = useState('parado');
+  const poseRef = useRef(initialPose);
+  const lipSyncRef = useRef(false);
+  const cameraPresetRef = useRef('tres_quartos');
+
+  const [pose, setPose] = useState(initialPose);
+  const [lipSyncAtivo, setLipSyncAtivo] = useState(false);
+  const [camPreset, setCamPreset] = useState('tres_quartos');
   const [erroWebGL, setErroWebGL] = useState('');
+
+  const p = normalizarPersonagem(character);
+  const accessoriesKey = p.accessoriesList.join(',');
 
   useEffect(() => {
     poseRef.current = pose;
   }, [pose]);
 
   useEffect(() => {
+    lipSyncRef.current = lipSyncAtivo;
+  }, [lipSyncAtivo]);
+
+  useEffect(() => {
+    cameraPresetRef.current = camPreset;
+  }, [camPreset]);
+
+  useEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    if (!container) return undefined;
 
     let renderer;
     let frameId;
     let disponivel = true;
 
     try {
-      const largura = Math.max(240, container.clientWidth || 320);
-      const altura = 360;
+      const largura = Math.max(260, container.clientWidth || 380);
+      const altura = 400;
 
       const scene = new THREE.Scene();
-      scene.background = new THREE.Color('#0f172a');
+      scene.background = new THREE.Color('#090909');
+      scene.fog = new THREE.Fog('#090909', 7, 16);
 
-      const camera = new THREE.PerspectiveCamera(36, largura / altura, 0.1, 100);
-      camera.position.set(0, 1.55, 4.4);
-      camera.lookAt(0, 1.25, 0);
+      const camera = new THREE.PerspectiveCamera(35, largura / altura, 0.1, 100);
+      camera.position.set(2.4, 1.55, 3.6);
+      camera.lookAt(0, 1.18, 0);
 
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
       renderer.setSize(largura, altura);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.08;
       container.innerHTML = '';
       container.appendChild(renderer.domElement);
 
-      // Iluminação de estúdio
-      const hemi = new THREE.HemisphereLight('#ffffff', '#334155', 1.2);
+      // Iluminação de estúdio cinematográfico monocromática (key + fill + rim)
+      const hemi = new THREE.HemisphereLight('#ffffff', '#18181b', 0.9);
       scene.add(hemi);
 
-      const keyLight = new THREE.DirectionalLight('#ffffff', 1.8);
-      keyLight.position.set(3, 5, 4);
+      const keyLight = new THREE.DirectionalLight('#ffffff', 2.2);
+      keyLight.position.set(3.5, 5.5, 4.2);
       scene.add(keyLight);
 
-      const rimLight = new THREE.DirectionalLight('#8b5cf6', 1.0);
-      rimLight.position.set(-3, 3, -3);
+      const fillLight = new THREE.DirectionalLight('#d4d4d8', 0.85);
+      fillLight.position.set(-4, 2.5, 3);
+      scene.add(fillLight);
+
+      const rimLight = new THREE.DirectionalLight('#f4f4f5', 1.6);
+      rimLight.position.set(-2.5, 3.5, -4);
       scene.add(rimLight);
 
-      // Chão circular
-      const floorGeo = new THREE.CircleGeometry(1.5, 48);
-      const floorMat = new THREE.MeshStandardMaterial({
-        color: '#1e293b',
-        roughness: 0.7,
-        metalness: 0.1
-      });
-      const floor = new THREE.Mesh(floorGeo, floorMat);
+      // Piso de estúdio com grade sutil
+      const floor = new THREE.Mesh(
+        new THREE.CircleGeometry(3.2, 64),
+        new THREE.MeshStandardMaterial({ color: '#111111', roughness: 0.72, metalness: 0.18 })
+      );
       floor.rotation.x = -Math.PI / 2;
       scene.add(floor);
 
-      // Cores vindas da ficha de identidade
-      const skinColor = character?.skin || '#c68658';
-      const eyeColor = character?.eyes || '#3985db';
-      const hairColor = CORES_CABELO[character?.hair] || CORES_CABELO.Castanho;
-      const outfitColor = CORES_ROUPA[character?.outfit] || CORES_ROUPA.Casual;
-      const accentColor = character?.accentColor || '#7357ed';
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(1.18, 1.22, 64),
+        new THREE.MeshBasicMaterial({ color: '#52525b', side: THREE.DoubleSide })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.005;
+      scene.add(ring);
 
-      const isSlim = character?.bodyType === 'Esbelto';
-      const isStrong = character?.bodyType === 'Forte';
-      const torsoScaleX = isStrong ? 1.22 : isSlim ? 0.86 : 1.0;
+      const grid = new THREE.GridHelper(6, 12, '#3f3f46', '#1f1f23');
+      grid.position.y = 0.002;
+      scene.add(grid);
 
-      const skinMat = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.55 });
+      // Materiais da ficha
+      const skinColor = p.skin;
+      const eyeColor = p.eyes;
+      const hairColor = resolverCorCabelo(p);
+      const outfitColor = resolverCorRoupa(p);
+      const pantsColor = p.pantsColor;
+      const shoeColor = p.shoeColor;
+      const accentColor = p.accentColor;
+
+      const isSlim = p.bodyType === 'Esbelto';
+      const isStrong = p.bodyType === 'Forte';
+      const isChild = p.bodyType === 'Infantil';
+      const torsoScaleX = isStrong ? 1.2 : isSlim ? 0.86 : 1.0;
+      const bodyHeightScale = isChild ? 0.8 : 1.0;
+      const headScale = isChild ? 1.18 : 1.0;
+      const has = id => p.accessoriesList.includes(id);
+
+      const skinMat = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.52 });
       const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.45 });
-      const clothMat = new THREE.MeshStandardMaterial({ color: outfitColor, roughness: 0.65 });
-      const accentMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.4 });
-      const pantsMat = new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.75 });
-      const shoeMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.5 });
-      const eyeMat = new THREE.MeshStandardMaterial({ color: eyeColor, roughness: 0.15 });
-      const scleraMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.2 });
+      const clothMat = new THREE.MeshStandardMaterial({ color: outfitColor, roughness: 0.62 });
+      const accentMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.35, metalness: 0.15 });
+      const darkMat = new THREE.MeshStandardMaterial({ color: '#141414', roughness: 0.45, metalness: 0.25 });
+      const pantsMat = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.72 });
+      const shoeMat = new THREE.MeshStandardMaterial({ color: shoeColor, roughness: 0.48 });
+      const eyeMat = new THREE.MeshStandardMaterial({ color: eyeColor, roughness: 0.12 });
+      const scleraMat = new THREE.MeshStandardMaterial({ color: '#fafafa', roughness: 0.2 });
+      const mouthMat = new THREE.MeshStandardMaterial({ color: '#3b151a', roughness: 0.5 });
 
       const root = new THREE.Group();
+      root.scale.setScalar(bodyHeightScale);
       scene.add(root);
 
-      // Pernas
-      const legGeo = new THREE.CapsuleGeometry(0.11, 0.55, 8, 16);
-      const shoeGeo = new THREE.BoxGeometry(0.2, 0.12, 0.34);
+      const pelvis = new THREE.Group();
+      pelvis.position.y = 0.92;
+      root.add(pelvis);
 
-      const leftLeg = new THREE.Group();
-      leftLeg.position.set(-0.17, 0.82, 0);
-      const leftLegMesh = new THREE.Mesh(legGeo, pantsMat);
-      leftLegMesh.position.y = -0.35;
-      const leftShoe = new THREE.Mesh(shoeGeo, shoeMat);
-      leftShoe.position.set(0, -0.74, 0.06);
-      leftLeg.add(leftLegMesh, leftShoe);
+      // === PERNAS ARTICULADAS (quadril -> coxa -> joelho -> canela -> sapato) ===
+      const criarPerna = x => {
+        const hip = new THREE.Group();
+        hip.position.set(x, 0, 0);
 
-      const rightLeg = new THREE.Group();
-      rightLeg.position.set(0.17, 0.82, 0);
-      const rightLegMesh = new THREE.Mesh(legGeo, pantsMat);
-      rightLegMesh.position.y = -0.35;
-      const rightShoe = new THREE.Mesh(shoeGeo, shoeMat);
-      rightShoe.position.set(0, -0.74, 0.06);
-      rightLeg.add(rightLegMesh, rightShoe);
+        const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.105, 0.28, 8, 16), pantsMat);
+        thigh.position.y = -0.22;
+        hip.add(thigh);
 
-      root.add(leftLeg, rightLeg);
+        const knee = new THREE.Group();
+        knee.position.y = -0.44;
+        const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.088, 0.28, 8, 16), pantsMat);
+        shin.position.y = -0.2;
+        const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.11, 0.32), shoeMat);
+        shoe.position.set(0, -0.42, 0.06);
+        knee.add(shin, shoe);
+        hip.add(knee);
 
-      // Tronco
-      const torsoGeo = new THREE.CapsuleGeometry(0.28, 0.52, 10, 20);
-      const torso = new THREE.Mesh(torsoGeo, clothMat);
-      torso.position.y = 1.28;
-      torso.scale.set(torsoScaleX, 1, 0.82);
-      root.add(torso);
+        return { hip, knee };
+      };
 
-      // Detalhe de paleta (cinto / gola)
-      const beltGeo = new THREE.TorusGeometry(0.26 * torsoScaleX, 0.035, 10, 28);
-      const belt = new THREE.Mesh(beltGeo, accentMat);
+      const leftLeg = criarPerna(-0.16);
+      const rightLeg = criarPerna(0.16);
+      pelvis.add(leftLeg.hip, rightLeg.hip);
+
+      // === TRONCO ===
+      const torsoGroup = new THREE.Group();
+      pelvis.add(torsoGroup);
+
+      const torsoMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.25, 0.44, 10, 20), clothMat);
+      torsoMesh.position.y = 0.36;
+      torsoMesh.scale.set(torsoScaleX, 1, 0.78);
+      torsoGroup.add(torsoMesh);
+
+      const belt = new THREE.Mesh(
+        new THREE.TorusGeometry(0.24 * torsoScaleX, 0.032, 10, 28),
+        accentMat
+      );
       belt.rotation.x = Math.PI / 2;
-      belt.scale.set(1, 0.82, 1);
-      belt.position.y = 0.96;
-      root.add(belt);
+      belt.scale.set(1, 0.8, 1);
+      belt.position.y = 0.06;
+      torsoGroup.add(belt);
 
-      // Braços
-      const armGeo = new THREE.CapsuleGeometry(0.085, 0.48, 8, 16);
-      const handGeo = new THREE.SphereGeometry(0.09, 14, 14);
+      // Mochila 3D
+      if (has('mochila')) {
+        const pack = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.42, 0.18), accentMat);
+        pack.position.set(0, 0.38, -0.26);
+        torsoGroup.add(pack);
+      }
 
-      const leftArm = new THREE.Group();
-      leftArm.position.set(-0.36 * torsoScaleX, 1.54, 0);
-      const leftArmMesh = new THREE.Mesh(armGeo, clothMat);
-      leftArmMesh.position.y = -0.3;
-      const leftHand = new THREE.Mesh(handGeo, skinMat);
-      leftHand.position.y = -0.6;
-      leftArm.add(leftArmMesh, leftHand);
+      // Capa 3D com balanço
+      let capePivot = null;
+      if (has('capa')) {
+        capePivot = new THREE.Group();
+        capePivot.position.set(0, 0.68, -0.21);
+        const cape = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.92, 0.03), accentMat);
+        cape.position.y = -0.46;
+        capePivot.add(cape);
+        torsoGroup.add(capePivot);
+      }
 
-      const rightArm = new THREE.Group();
-      rightArm.position.set(0.36 * torsoScaleX, 1.54, 0);
-      const rightArmMesh = new THREE.Mesh(armGeo, clothMat);
-      rightArmMesh.position.y = -0.3;
-      const rightHand = new THREE.Mesh(handGeo, skinMat);
-      rightHand.position.y = -0.6;
-      rightArm.add(rightArmMesh, rightHand);
+      // Cachecol 3D
+      if (has('cachecol')) {
+        const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.055, 10, 24), accentMat);
+        scarf.rotation.x = Math.PI / 2;
+        scarf.position.y = 0.72;
+        const tail = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.32, 0.04), accentMat);
+        tail.position.set(0.11, 0.56, 0.17);
+        torsoGroup.add(scarf, tail);
+      }
 
-      root.add(leftArm, rightArm);
+      // === BRAÇOS ARTICULADOS (ombro -> braço -> cotovelo -> antebraço -> mão) ===
+      const criarBraco = x => {
+        const shoulder = new THREE.Group();
+        shoulder.position.set(x, 0.64, 0);
 
-      // Pescoço e cabeça
-      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.16, 16), skinMat);
-      neck.position.y = 1.72;
-      root.add(neck);
+        const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.24, 8, 16), clothMat);
+        upper.position.y = -0.18;
+        shoulder.add(upper);
+
+        const elbow = new THREE.Group();
+        elbow.position.y = -0.34;
+        const fore = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.22, 8, 16), skinMat);
+        fore.position.y = -0.15;
+        const hand = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 14), skinMat);
+        hand.position.y = -0.31;
+        elbow.add(fore, hand);
+        shoulder.add(elbow);
+
+        return { shoulder, elbow };
+      };
+
+      const leftArm = criarBraco(-0.34 * torsoScaleX);
+      const rightArm = criarBraco(0.34 * torsoScaleX);
+      torsoGroup.add(leftArm.shoulder, rightArm.shoulder);
+
+      // === PESCOÇO & CABEÇA ===
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.095, 0.14, 16), skinMat);
+      neck.position.y = 0.76;
+      torsoGroup.add(neck);
 
       const head = new THREE.Group();
-      head.position.y = 2.02;
+      head.position.y = 1.04;
+      head.scale.setScalar(headScale);
+      torsoGroup.add(head);
 
-      const skull = new THREE.Mesh(new THREE.SphereGeometry(0.28, 24, 24), skinMat);
-      skull.scale.set(0.95, 1.05, 0.95);
+      const skull = new THREE.Mesh(new THREE.SphereGeometry(0.26, 26, 26), skinMat);
+      const faceSX = p.faceShape === 'quadrado' ? 1.02 : p.faceShape === 'redondo' ? 1.04 : 0.94;
+      const faceSY = p.faceShape === 'redondo' ? 0.98 : 1.06;
+      skull.scale.set(faceSX, faceSY, 0.94);
       head.add(skull);
 
-      // Cabelo base
-      const hair = new THREE.Mesh(
-        new THREE.SphereGeometry(0.3, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.58),
-        hairMat
-      );
-      hair.position.y = 0.04;
-      hair.scale.set(0.98, 1.02, 0.98);
-      head.add(hair);
+      // Orelhas e nariz
+      const earGeo = new THREE.SphereGeometry(0.055, 12, 12);
+      const earL = new THREE.Mesh(earGeo, skinMat);
+      earL.position.set(-0.25 * faceSX, 0, 0);
+      earL.scale.set(0.6, 1.2, 0.8);
+      const earR = earL.clone();
+      earR.position.x = 0.25 * faceSX;
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.085, 10), skinMat);
+      nose.rotation.x = Math.PI / 2;
+      nose.position.set(0, -0.02, 0.255);
+      head.add(earL, earR, nose);
 
-      // Olhos
-      const eyeWhiteGeo = new THREE.SphereGeometry(0.052, 16, 16);
-      const irisGeo = new THREE.SphereGeometry(0.032, 14, 14);
+      // Cabelos 3D por estilo
+      if (p.hairStyle !== 'careca') {
+        if (p.hairStyle === 'cacheado') {
+          const offsets = [[-0.14, 0.22, 0.08], [0, 0.27, 0.04], [0.14, 0.22, 0.08], [-0.19, 0.14, -0.05], [0.19, 0.14, -0.05], [0, 0.22, -0.14]];
+          offsets.forEach(([ox, oy, oz]) => {
+            const puff = new THREE.Mesh(new THREE.SphereGeometry(0.115, 14, 14), hairMat);
+            puff.position.set(ox, oy, oz);
+            head.add(puff);
+          });
+        } else if (p.hairStyle === 'moicano') {
+          const crest = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.26, 0.36), hairMat);
+          crest.position.set(0, 0.28, -0.02);
+          head.add(crest);
+        } else {
+          const cap = new THREE.Mesh(
+            new THREE.SphereGeometry(0.275, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.56),
+            hairMat
+          );
+          cap.position.y = 0.04;
+          cap.scale.set(faceSX, 1.04, 0.96);
+          head.add(cap);
+          if (p.hairStyle === 'longo') {
+            const backHair = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.44, 0.16), hairMat);
+            backHair.position.set(0, -0.12, -0.18);
+            head.add(backHair);
+          } else if (p.hairStyle === 'rabo_cavalo') {
+            const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.28, 8, 12), hairMat);
+            tail.position.set(0, -0.04, -0.29);
+            tail.rotation.x = 0.35;
+            head.add(tail);
+          }
+        }
+      }
+
+      // Olhos com pálpebras para piscar
+      const eyeGroup = new THREE.Group();
+      head.add(eyeGroup);
+      const eyeWhiteGeo = new THREE.SphereGeometry(p.eyeStyle === 'grande' ? 0.056 : 0.046, 14, 14);
+      const irisGeo = new THREE.SphereGeometry(p.eyeStyle === 'grande' ? 0.034 : 0.028, 12, 12);
 
       const eyeL = new THREE.Mesh(eyeWhiteGeo, scleraMat);
-      eyeL.position.set(-0.095, 0.02, 0.235);
+      eyeL.position.set(-0.088, 0.025, 0.22);
       const irisL = new THREE.Mesh(irisGeo, eyeMat);
-      irisL.position.set(-0.095, 0.02, 0.268);
+      irisL.position.set(-0.088, 0.025, 0.248);
 
-      const eyeR = new THREE.Mesh(eyeWhiteGeo, scleraMat);
-      eyeR.position.set(0.095, 0.02, 0.235);
-      const irisR = new THREE.Mesh(irisGeo, eyeMat);
-      irisR.position.set(0.095, 0.02, 0.268);
+      const eyeR = eyeL.clone();
+      eyeR.position.x = 0.088;
+      const irisR = irisL.clone();
+      irisR.position.x = 0.088;
+      eyeGroup.add(eyeL, irisL, eyeR, irisR);
 
-      head.add(eyeL, irisL, eyeR, irisR);
-      root.add(head);
+      // Sobrancelhas emocionais
+      const expr = p.expression || 'Feliz';
+      const browTilt = expr === 'Bravo' ? 0.32 : expr === 'Triste' || expr === 'Assustado' ? -0.3 : 0;
+      const browY = expr === 'Surpreso' || expr === 'Assustado' ? 0.125 : 0.1;
+      const browGeo = new THREE.BoxGeometry(0.095, 0.022, 0.025);
+      const browL = new THREE.Mesh(browGeo, darkMat);
+      browL.position.set(-0.088, browY, 0.24);
+      browL.rotation.z = -browTilt;
+      const browR = browL.clone();
+      browR.position.x = 0.088;
+      browR.rotation.z = browTilt;
+      head.add(browL, browR);
 
-      // Rotação manual por mouse ou toque
+      // Boca articulada (escala em Y para lip-sync)
+      const mouth = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.022, expr === 'Surpreso' ? 0.02 : 0.08, 6, 12),
+        mouthMat
+      );
+      mouth.rotation.z = Math.PI / 2;
+      mouth.position.set(0, -0.095, 0.225);
+      if (has('mascara')) {
+        const mask = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.14), darkMat);
+        mask.position.set(0, -0.09, 0.185);
+        head.add(mask);
+      } else {
+        head.add(mouth);
+      }
+
+      // Acessórios de cabeça
+      if (has('oculos')) {
+        const frameGeo = new THREE.TorusGeometry(0.068, 0.012, 8, 20);
+        const gL = new THREE.Mesh(frameGeo, darkMat);
+        gL.position.set(-0.09, 0.025, 0.258);
+        const gR = gL.clone();
+        gR.position.x = 0.09;
+        const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.016, 0.016), darkMat);
+        bridge.position.set(0, 0.025, 0.258);
+        head.add(gL, gR, bridge);
+      }
+      if (has('fone')) {
+        const band = new THREE.Mesh(new THREE.TorusGeometry(0.285, 0.022, 8, 28, Math.PI), darkMat);
+        band.position.y = 0.04;
+        const cupL = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.06, 16), accentMat);
+        cupL.rotation.z = Math.PI / 2;
+        cupL.position.set(-0.28, 0.02, 0);
+        const cupR = cupL.clone();
+        cupR.position.x = 0.28;
+        head.add(band, cupL, cupR);
+      }
+      if (has('chapeu')) {
+        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.03, 28), darkMat);
+        brim.position.y = 0.24;
+        const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.22, 24), darkMat);
+        crown.position.y = 0.35;
+        const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.232, 0.238, 0.045, 24), accentMat);
+        stripe.position.y = 0.27;
+        head.add(brim, crown, stripe);
+      }
+      if (has('bone')) {
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(0.275, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.5), darkMat);
+        dome.position.y = 0.07;
+        const visor = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.028, 0.22), accentMat);
+        visor.position.set(0, 0.14, 0.28);
+        head.add(dome, visor);
+      }
+      if (has('coroa')) {
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.17, 0.11, 8), accentMat);
+        base.position.y = 0.28;
+        head.add(base);
+      }
+
+      // Controle de rotação manual por mouse/toque
       let arrastando = false;
       let ultimoX = 0;
-      let rotacaoAlvo = 0.2;
+      let rotacaoAlvo = 0.25;
 
       const onDown = e => {
         arrastando = true;
@@ -214,38 +428,107 @@ export default function Character3DPreview({ character }) {
         const t = clock.getElapsedTime();
         const atualPose = poseRef.current;
 
+        // Transição suave da câmera entre ângulos cinematográficos
+        const preset = CAMERA_PRESETS.find(c => c.id === cameraPresetRef.current) || CAMERA_PRESETS[1];
+        camera.position.lerp(new THREE.Vector3(...preset.pos), 0.08);
+        camera.lookAt(...preset.look);
+
         if (!arrastando && atualPose === 'parado') {
-          rotacaoAlvo += 0.003;
+          rotacaoAlvo += 0.0025;
         }
         root.rotation.y += (rotacaoAlvo - root.rotation.y) * 0.1;
 
+        // Resets base
+        pelvis.position.y = 0.92 + Math.sin(t * 2) * 0.015;
+        torsoGroup.rotation.set(0, 0, 0);
+        leftLeg.hip.rotation.set(0, 0, 0);
+        leftLeg.knee.rotation.set(0, 0, 0);
+        rightLeg.hip.rotation.set(0, 0, 0);
+        rightLeg.knee.rotation.set(0, 0, 0);
+        leftArm.shoulder.rotation.set(0, 0, 0.08);
+        leftArm.elbow.rotation.set(-0.15, 0, 0);
+        rightArm.shoulder.rotation.set(0, 0, -0.08);
+        rightArm.elbow.rotation.set(-0.15, 0, 0);
+        head.rotation.set(0, Math.sin(t * 1.1) * 0.09, 0);
+        if (capePivot) capePivot.rotation.x = 0.1 + Math.sin(t * 2) * 0.06;
+
         if (atualPose === 'andar') {
-          const swing = Math.sin(t * 5) * 0.45;
-          leftLeg.rotation.x = swing;
-          rightLeg.rotation.x = -swing;
-          leftArm.rotation.x = -swing * 0.7;
-          rightArm.rotation.x = swing * 0.7;
-          rightArm.rotation.z = 0;
-          root.position.y = Math.abs(Math.sin(t * 5)) * 0.05;
+          const swing = Math.sin(t * 5.2);
+          leftLeg.hip.rotation.x = swing * 0.48;
+          leftLeg.knee.rotation.x = Math.max(0, -Math.cos(t * 5.2)) * 0.65;
+          rightLeg.hip.rotation.x = -swing * 0.48;
+          rightLeg.knee.rotation.x = Math.max(0, Math.cos(t * 5.2)) * 0.65;
+          leftArm.shoulder.rotation.x = -swing * 0.45;
+          leftArm.elbow.rotation.x = -0.35;
+          rightArm.shoulder.rotation.x = swing * 0.45;
+          rightArm.elbow.rotation.x = -0.35;
+          torsoGroup.rotation.x = 0.07;
+          pelvis.position.y = 0.92 + Math.abs(swing) * 0.045;
+          if (capePivot) capePivot.rotation.x = 0.25 + Math.abs(swing) * 0.12;
+        } else if (atualPose === 'correr') {
+          const swing = Math.sin(t * 9.5);
+          leftLeg.hip.rotation.x = swing * 0.85;
+          leftLeg.knee.rotation.x = Math.max(0, -Math.cos(t * 9.5)) * 1.15;
+          rightLeg.hip.rotation.x = -swing * 0.85;
+          rightLeg.knee.rotation.x = Math.max(0, Math.cos(t * 9.5)) * 1.15;
+          leftArm.shoulder.rotation.x = -swing * 0.9;
+          leftArm.elbow.rotation.x = -1.15;
+          rightArm.shoulder.rotation.x = swing * 0.9;
+          rightArm.elbow.rotation.x = -1.15;
+          torsoGroup.rotation.x = 0.24;
+          pelvis.position.y = 0.92 + Math.abs(swing) * 0.09;
+          if (capePivot) capePivot.rotation.x = 0.55 + Math.abs(swing) * 0.18;
         } else if (atualPose === 'acenar') {
-          leftLeg.rotation.x = 0;
-          rightLeg.rotation.x = 0;
-          leftArm.rotation.x = 0;
-          leftArm.rotation.z = 0.08;
-          rightArm.rotation.x = 0;
-          rightArm.rotation.z = 2.4 + Math.sin(t * 7) * 0.25;
-          root.position.y = Math.sin(t * 2) * 0.025;
-        } else {
-          leftLeg.rotation.x = 0;
-          rightLeg.rotation.x = 0;
-          leftArm.rotation.x = 0;
-          rightArm.rotation.x = 0;
-          leftArm.rotation.z = 0.08 + Math.sin(t * 2) * 0.03;
-          rightArm.rotation.z = -0.08 - Math.sin(t * 2) * 0.03;
-          root.position.y = Math.sin(t * 2) * 0.02;
+          rightArm.shoulder.rotation.set(0, 0, -2.55);
+          rightArm.elbow.rotation.set(0, 0, Math.sin(t * 7) * 0.45 - 0.3);
+          head.rotation.z = -0.06;
+        } else if (atualPose === 'conversar') {
+          leftArm.shoulder.rotation.set(-0.5 + Math.sin(t * 4) * 0.28, 0, 0.22);
+          leftArm.elbow.rotation.set(-0.85 + Math.cos(t * 4) * 0.2, 0, 0);
+          rightArm.shoulder.rotation.set(-0.55 - Math.cos(t * 3.6) * 0.3, 0, -0.22);
+          rightArm.elbow.rotation.set(-0.9 + Math.sin(t * 3.6) * 0.2, 0, 0);
+          head.rotation.x = Math.sin(t * 3.2) * 0.08;
+        } else if (atualPose === 'apontar') {
+          rightArm.shoulder.rotation.set(-1.52, 0, -0.08);
+          rightArm.elbow.rotation.set(-0.08, 0, 0);
+          torsoGroup.rotation.y = -0.2;
+          head.rotation.y = 0.22;
+        } else if (atualPose === 'comemorar') {
+          const hop = Math.abs(Math.sin(t * 6.5));
+          pelvis.position.y = 0.92 + hop * 0.2;
+          leftArm.shoulder.rotation.set(-0.2, 0, 2.65 + Math.sin(t * 8) * 0.2);
+          rightArm.shoulder.rotation.set(-0.2, 0, -2.65 - Math.sin(t * 8) * 0.2);
+          leftLeg.knee.rotation.x = hop * 0.25;
+          rightLeg.knee.rotation.x = hop * 0.25;
+        } else if (atualPose === 'sentar') {
+          pelvis.position.y = 0.56;
+          leftLeg.hip.rotation.x = -1.45;
+          leftLeg.knee.rotation.x = 1.45;
+          rightLeg.hip.rotation.x = -1.4;
+          rightLeg.knee.rotation.x = 1.4;
+          leftArm.shoulder.rotation.x = -0.45;
+          rightArm.shoulder.rotation.x = -0.45;
+          leftArm.elbow.rotation.x = -0.8;
+          rightArm.elbow.rotation.x = -0.8;
+        } else if (atualPose === 'reagir') {
+          torsoGroup.rotation.x = -0.18;
+          leftArm.shoulder.rotation.set(-1.1, 0, 0.55);
+          leftArm.elbow.rotation.x = -1.0;
+          rightArm.shoulder.rotation.set(-1.1, 0, -0.55);
+          rightArm.elbow.rotation.x = -1.0;
+          head.rotation.x = -0.1;
         }
 
-        head.rotation.y = Math.sin(t * 1.4) * 0.08;
+        // Piscada natural
+        const blink = (t % 3.4) < 0.11;
+        eyeGroup.scale.y = blink ? 0.12 : 1;
+
+        // Sincronização labial demonstrativa / modo conversar
+        if (!has('mascara')) {
+          const falar = lipSyncRef.current || atualPose === 'conversar';
+          const open = falar ? 0.45 + Math.abs(Math.sin(t * 14)) * 1.65 : expr === 'Surpreso' ? 1.5 : 0.45;
+          mouth.scale.set(falar ? 1.15 : 1, open, 1);
+        }
 
         renderer.render(scene, camera);
       };
@@ -260,11 +543,8 @@ export default function Character3DPreview({ character }) {
         window.removeEventListener('pointerup', onUp);
         scene.traverse(obj => {
           obj.geometry?.dispose?.();
-          if (Array.isArray(obj.material)) {
-            obj.material.forEach(m => m.dispose?.());
-          } else {
-            obj.material?.dispose?.();
-          }
+          if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose?.());
+          else obj.material?.dispose?.();
         });
         renderer.dispose();
       };
@@ -273,70 +553,81 @@ export default function Character3DPreview({ character }) {
       return undefined;
     }
   }, [
-    character?.skin,
-    character?.eyes,
-    character?.hair,
-    character?.outfit,
-    character?.accentColor,
-    character?.bodyType
+    p.skin,
+    p.eyes,
+    p.hair,
+    p.hairStyle,
+    p.hairColor,
+    p.outfit,
+    p.outfitColor,
+    p.pantsColor,
+    p.shoeColor,
+    p.accentColor,
+    p.bodyType,
+    p.faceShape,
+    p.eyeStyle,
+    p.expression,
+    accessoriesKey
   ]);
 
   if (erroWebGL) {
     return (
-      <div style={{
-        padding: 20,
-        borderRadius: 12,
-        background: '#1e293b',
-        color: '#f5d58a',
-        fontSize: 13
-      }}>
-        Prévia 3D indisponível neste navegador: {erroWebGL}
+      <div className="ms-card" style={{ textAlign: 'left', color: '#d4d4d8', fontSize: 13 }}>
+        Prévia 3D WebGL indisponível neste navegador: {erroWebGL}. Use a aba <strong>2D Articulado</strong>.
       </div>
     );
   }
 
   return (
-    <div style={{ marginTop: 12 }}>
+    <div style={{ marginTop: 10 }}>
       <div
         ref={containerRef}
         style={{
           width: '100%',
-          height: 360,
-          borderRadius: 14,
+          height: 400,
+          borderRadius: 12,
           overflow: 'hidden',
-          border: '1px solid #465477',
-          background: '#0f172a'
+          border: '1px solid #262626',
+          background: '#090909'
         }}
       />
 
-      <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 10, flexWrap: 'wrap' }}>
-        {[
-          ['parado', 'Parado'],
-          ['acenar', 'Acenar'],
-          ['andar', 'Andar']
-        ].map(([id, label]) => (
+      <div style={{ display: 'flex', gap: 6, justifyContent: 'center', marginTop: 10, flexWrap: 'wrap' }}>
+        {CAMERA_PRESETS.map(preset => (
           <button
-            key={id}
+            key={preset.id}
             type="button"
-            onClick={() => setPose(id)}
-            style={{
-              padding: '8px 14px',
-              borderRadius: 8,
-              border: '1px solid #465477',
-              background: pose === id ? '#7357ed' : '#26375c',
-              color: 'white',
-              fontSize: 13,
-              cursor: 'pointer'
-            }}
+            className={`ms-pill ${camPreset === preset.id ? 'active' : ''}`}
+            onClick={() => setCamPreset(preset.id)}
           >
-            {label}
+            {preset.label}
+          </button>
+        ))}
+        <button
+          type="button"
+          className={`ms-pill ${lipSyncAtivo ? 'active' : ''}`}
+          onClick={() => setLipSyncAtivo(v => !v)}
+        >
+          {lipSyncAtivo ? 'Lip-sync ativo' : 'Testar fala'}
+        </button>
+      </div>
+
+      <div style={{ display: 'flex', gap: 6, justifyContent: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+        {ACOES_ANIMACAO.map(item => (
+          <button
+            key={item.id}
+            type="button"
+            className={`ms-pill ${pose === item.id ? 'active' : ''}`}
+            onClick={() => setPose(item.id)}
+          >
+            {item.label.split(' ')[0]}
           </button>
         ))}
       </div>
 
-      <p style={{ color: '#9aa8c7', fontSize: 12, lineHeight: 1.5, marginTop: 8 }}>
-        Arraste para girar o modelo. Esta é uma prévia 3D básica em tempo real (Three.js)
-        para validar proporções e paleta — não substitui um modelo 3D escultural gerado por IA.
+      <p className="ms-help" style={{ marginTop: 8 }}>
+        Arraste para girar. Rig 3D articulado em tempo real (Three.js: ombros, cotovelos, quadris, joelhos, piscada, expressões e boca).
+        Não substitui malha escultural cinematográfica com mocap.
       </p>
     </div>
   );

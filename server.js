@@ -36,6 +36,7 @@ import {
   listarHistoricoMemoria
 } from './agents/orchestrator.js';
 import { gerarLegendasDasCenas } from './agents/subtitles.js';
+import { listarProvedoresSonic, gerarPacoteSonic } from './server/sonicService.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -1354,10 +1355,102 @@ app.get('/api/videos/by-job/:jobId/content', exigirUsuario, async (req, res) => 
   return Readable.fromWeb(upstream.body).pipe(res);
 });
 
+// === SONIC (TRILHA MUSICAL & SFX REAIS WAV PROCEDURAIS / FREESOUND OPCIONAL) ===
+app.get('/api/sonic/provedores', (req, res) => {
+  return res.json({
+    sucesso: true,
+    provedores: listarProvedoresSonic()
+  });
+});
+
+app.post('/api/sonic/gerar', exigirUsuarioMidia, async (req, res) => {
+  try {
+    const {
+      genero = 'Aventura',
+      scenes = [],
+      sceneDurations = [],
+      incluirMusica = true,
+      incluirSfx = true,
+      volumeMusica = 0.18,
+      volumeSfx = 0.25,
+      provedor = 'procedural_local'
+    } = req.body || {};
+
+    if (!Array.isArray(scenes) || !scenes.length) {
+      return res.status(400).json({
+        sucesso: false,
+        mensagem: 'Envie pelo menos uma cena para gerar trilha e efeitos sonoros.'
+      });
+    }
+
+    const pacote = await gerarPacoteSonic({
+      outputDir: OUTPUT_DIR,
+      genero,
+      scenes,
+      sceneDurations,
+      incluirMusica: incluirMusica !== false,
+      incluirSfx: incluirSfx !== false,
+      volumeMusica,
+      volumeSfx,
+      provedor
+    });
+
+    // Registra posse dos arquivos WAV/MP3 gerados para entrega autenticada e validação em mediaPolicy
+    if (req.usuarioId) {
+      if (pacote.trilha?.fileName) temporaryMediaOwners.set(pacote.trilha.fileName, req.usuarioId);
+      for (const sfx of pacote.sfx || []) {
+        if (sfx.fileName) temporaryMediaOwners.set(sfx.fileName, req.usuarioId);
+      }
+    }
+
+    return res.json({
+      sucesso: true,
+      ...pacote
+    });
+  } catch (erro) {
+    console.error('Erro ao gerar áudio Sonic:', erro);
+    return res.status(500).json({
+      sucesso: false,
+      mensagem: erro.message || 'Não foi possível gerar trilha e efeitos sonoros.'
+    });
+  }
+});
+
+// Renomear vídeo final na biblioteca em nuvem (somente dono)
+app.patch('/api/videos/:id', exigirUsuario, async (req, res) => {
+  if (!supabaseAdmin) return res.status(503).json({ sucesso: false, mensagem: 'Biblioteca em nuvem indisponível.' });
+  const novoTitulo = String(req.body?.titulo || '').trim().slice(0, 200);
+  if (!novoTitulo) return res.status(400).json({ sucesso: false, mensagem: 'Informe um título válido.' });
+  const { data, error } = await supabaseAdmin.from('videos_finais')
+    .update({ titulo: novoTitulo })
+    .eq('id', req.params.id).eq('user_id', req.usuarioId)
+    .select('id, titulo, atualizado_em').maybeSingle();
+  if (error) return res.status(500).json({ sucesso: false, mensagem: 'Não foi possível renomear o vídeo.' });
+  if (!data) return res.status(404).json({ sucesso: false, mensagem: 'Vídeo não encontrado.' });
+  return res.json({ sucesso: true, video: data });
+});
+
+// Excluir vídeo final na biblioteca em nuvem e no Storage (somente dono)
+app.delete('/api/videos/:id', exigirUsuario, async (req, res) => {
+  if (!supabaseAdmin) return res.status(503).json({ sucesso: false, mensagem: 'Biblioteca em nuvem indisponível.' });
+  const { data: video, error } = await supabaseAdmin.from('videos_finais')
+    .select('id, storage_path').eq('id', req.params.id).eq('user_id', req.usuarioId).maybeSingle();
+  if (error) return res.status(500).json({ sucesso: false, mensagem: 'Erro ao consultar vídeo.' });
+  if (!video) return res.status(404).json({ sucesso: false, mensagem: 'Vídeo não encontrado.' });
+  if (video.storage_path) {
+    const { error: erroStorage } = await supabaseAdmin.storage.from(VIDEO_BUCKET).remove([video.storage_path]);
+    if (erroStorage) return res.status(502).json({ sucesso: false, mensagem: 'Não foi possível remover o arquivo do Storage.' });
+  }
+  const { error: erroDel } = await supabaseAdmin.from('videos_finais')
+    .delete().eq('id', req.params.id).eq('user_id', req.usuarioId);
+  if (erroDel) return res.status(500).json({ sucesso: false, mensagem: 'Não foi possível excluir o registro do vídeo.' });
+  return res.json({ sucesso: true, id: req.params.id });
+});
+
 // Compatibilidade para os antigos URLs /videos/<arquivo>: exige token e dono do job.
 app.get('/videos/:fileName', exigirUsuario, async (req, res) => {
   const fileName = path.basename(req.params.fileName);
-  if (fileName.endsWith('.mp3') && temporaryMediaOwners.get(fileName) === req.usuarioId) {
+  if ((fileName.endsWith('.mp3') || fileName.endsWith('.wav')) && temporaryMediaOwners.get(fileName) === req.usuarioId) {
     const audioPath = path.join(OUTPUT_DIR, fileName);
     try { await fs.access(audioPath); return res.sendFile(audioPath); }
     catch { temporaryMediaOwners.delete(fileName); return res.status(410).end(); }
