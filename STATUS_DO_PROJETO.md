@@ -13,8 +13,9 @@ Nenhum push, deploy, merge de PR, SQL ou alteração em produção foi executado
 - **Renderização MP4 real:** validada neste ambiente após instalar FFmpeg/ffprobe 8.1.4 e obter um Chromium local funcional. Um render real de 2 s gerou MP4 H.264 1920x1080/30 fps com AAC, confirmado por `ffprobe`. `render-service.js` agora aceita `REMOTION_BROWSER_EXECUTABLE` e o Dockerfile usa o Chromium instalado na imagem.
 - **Teste E2E real do backend:** `tests/render-e2e.test.js` sobe `server.js` de verdade contra um Supabase falso em memória (auth, REST, RPCs de fila e Storage) e cobre login, isolamento entre dois usuários, política de mídia, os 12 agentes, fila, render MP4 real, upload ao Storage, biblioteca, reprodução com `Range`, URL legada e recuperação de job após reinício. Passou 1/1 em 98,6 s.
 - **Correções desta etapa:** limpeza de áudio temporário em falha de voz; editor de cenas (limite de duração, alinhamento de durações ao mover/excluir/adicionar, padrões de nova cena, ids únicos); biblioteca (deduplicação local x nuvem por `renderJobId`, nomes de download seguros, revogação de URLs `blob:`, estado “Abrindo...”); agentes (IA real para Avatar, Mundo, Cinema e Vision; saídas alinhadas ao registro; limite de chamadas respeitado); seletor de estilo visual no projeto.
+- **Comunicação frontend ↔ backend endurecida:** novo `src/apiUtils.js` centraliza leitura de JSON, mensagens de erro por status HTTP e validação de `content-type` de áudio/vídeo. Requisições de roteiro, voz, render, legendas, biblioteca, personagens, agentes e conexões de IA agora mostram mensagem clara quando o servidor devolve HTML (ex.: fallback da SPA na Vercel sem `VITE_VOICE_API_URL`) ou formato inesperado, em vez de erro genérico.
 - **Auditoria dos 12 agentes:** 11 executam tarefas reais (4 híbridos com IA opcional + Script já híbrido = 5 híbridos; 6 locais), e **Sonic** é o único ainda **parcial**: apenas planeja trilha/cues de SFX, sem síntese externa de música/SFX, como o próprio registro e a interface informam.
-- **Testes automatizados:** `npm test` com 37 testes (36 passando + 1 E2E ignorado sem variáveis); com `E2E_RENDER=1` e Chromium configurado, o E2E real passa e fecha 37/37. `npm run verify:build` e `node --check` passam.
+- **Testes automatizados:** `npm test` com 42 testes (41 passando + 1 E2E ignorado sem variáveis); com `E2E_RENDER=1` e Chromium configurado, o E2E real passa e fecha 42/42. `npm run verify:build` e `node --check` passam.
 
 Estimativa honesta de conclusão:
 - **Código/integração local:** ~85%.
@@ -39,10 +40,10 @@ Estimativa honesta de conclusão:
 - `2c78fcd` — `Recupera politica de midia e cancelamento real, corrige build e endurece backend` (código, configuração, testes e `server/mediaPolicy.js`).
 - `05b0d4b` — `Documenta status real do projeto na branch de integracao`.
 - `52eace7` — `Adiciona teste E2E real, corrige editor, biblioteca, agentes e limpeza de voz` (código, testes, `package-lock.json`, Dockerfile, `.env.example`, `render-service.js`, `server/tempMedia.js`, `src/sceneUtils.js`, `src/libraryUtils.js`).
-- Commit seguinte — atualização deste `STATUS_DO_PROJETO.md`.
-
 - `c19cde7` — `Atualiza status real do projeto com E2E de render e correcoes`.
-- Commit seguinte — auditoria real somente leitura de 2026-12-28 e atualização do status (sem push/merge/deploy/SQL).
+- `fa5ccdc` — `Registra auditoria real somente leitura de Render, Vercel e Supabase` (`STATUS_DO_PROJETO.md` e `docs/AUDITORIA_INTEGRACAO_REAL_2026-12-28.md`, sem push/merge/deploy/SQL).
+- `b902a16` — `Melhora erros de integracao no frontend e adiciona testes HTTP de agentes` (`src/apiUtils.js`, tratamento de HTML/não-JSON em `App.jsx`, `AgentsPanel.jsx`, `AIConnections.jsx` e `CharacterCreator.jsx`, `tests/agents-http.test.js`, `tests/api-utils.test.js`, timeout dos testes HTTP).
+- Commit seguinte — atualização deste `STATUS_DO_PROJETO.md` com os resultados desta etapa.
 
 ### Observação sobre PRs
 - As PRs #3 e #4 continuam **OPEN** no GitHub; nada foi mergeado no remoto. A branch `integracao/estudio-ia` é local e não foi enviada (sem push).
@@ -103,6 +104,24 @@ Estimativa honesta de conclusão:
 ### 4.7 Robustez anterior preservada
 - `server/mediaPolicy.js` (bloqueio de mídia externa/interna), cancelamento real via `makeCancelSignal`, build que falha sem `VITE_SUPABASE_*`, `verify:build`, startup não bloqueante, 404/erros JSON para API/CORS/SPA ausente e limpeza de `temporaryMediaOwners` em arquivos expirados continuam no código e passando nos testes.
 
+### 4.8 Comunicação frontend ↔ backend (`src/apiUtils.js`, telas e `tests/agents-http.test.js`)
+- **Respostas HTML/não-JSON:** `lerRespostaJson` lê o corpo como texto e, se não for JSON, lança uma mensagem clara quando detecta HTML (`MENSAGEM_RESPOSTA_HTML`, orientando conferir `VITE_VOICE_API_URL`) ou avisa “formato inesperado” nos demais casos. Aplicado em `App.jsx` (roteiro, voz, render assíncrono e status do job, legendas, biblioteca), `AgentsPanel.jsx`, `AIConnections.jsx` e `CharacterCreator.jsx`.
+- **Erros por status:** `mensagemDeErro` prioriza `mensagem`/`erro`/`error.message` do backend e traduz 400/401/403/404/413/429/5xx quando não há detalhe. Assim, erros de autenticação, limite ou servidor deixam de aparecer como falha genérica.
+- **Validação de mídia:** `validarTipoMidia` recusa HTML/JSON onde se espera `audio/*` ou `video/*` (download do áudio de voz, abertura do MP4 renderizado, vídeo da biblioteca em nuvem e conteúdo para salvar), aceitando `application/octet-stream`. Evita salvar uma página HTML como se fosse MP4/áudio.
+- **Sem URL fixa de produção:** o fallback para `window.location.origin` continua existindo para o caso de frontend e backend no mesmo domínio (Render); quando a hospedagem é separada (Vercel), o erro agora explica que falta configurar `VITE_VOICE_API_URL`.
+- **Teste HTTP de agentes e integrações (`tests/agents-http.test.js`):** sobe `server.js` real com Supabase falso em memória e Ollama falso local (zero custo/rede externa) e cobre:
+  - `POST /api/agentes/executar` sem token → 401; modo local → 12 etapas, `chamadasIA: 0`, nenhuma chamada ao Ollama;
+  - modo híbrido `usarIA: true` → 5 chamadas `/api/chat` no Ollama falso com `format: "json"`, saídas `ia:ollama` para Script/Avatar/Mundo/Cinema/Vision, 2 cenas, 10 s totais e 300 tokens contabilizados;
+  - histórico `GET /api/agentes/execucoes` persistido em `agent_runs` e isolado entre usuários A e B;
+  - `POST /api/organizar-roteiro` via Ollama falso (título, cenas, provedor, modelo e tokens);
+  - `POST /api/ia/testar-conexao` para Ollama;
+  - `POST /api/legendas` com as cenas retornadas gera SRT com o diálogo;
+  - `POST /api/agentes/plano` sem autenticação retorna plano com 12 agentes no catálogo;
+  - `GET /api/videos` isola a biblioteca de A e B e não devolve `storage_path`; B recebe 404 ao tentar abrir o vídeo de A por `job-a-1`;
+  - `POST /api/voz` com token rejeita texto vazio ou acima de 1000 caracteres com 400 antes de qualquer chamada externa de TTS.
+- **Testes unitários de `apiUtils` (`tests/api-utils.test.js`):** 4 testes cobrindo detecção de HTML (header e corpo), JSON válido/vazio, formato inesperado, tradução de erros e validação de mídia.
+- **Estabilidade da suíte:** o timeout de inicialização dos testes HTTP que sobem `server.js` foi ampliado de 8 s para 20 s; sob execução paralela de todos os arquivos, um servidor levou mais de 8 s para responder na primeira rodada.
+
 ---
 
 ## 5. Evidências de verificação local
@@ -111,11 +130,12 @@ Executado em 2026-12-28, neste workspace (Node v24.24.0, npm 11.12.1):
 
 | Verificação | Resultado |
 |---|---|
-| `npm test` | **37 testes: 36 passando, 1 ignorado (E2E sem env), 0 falhas** (~12,7 s) |
-| `PATH=/tmp/opencode/bin:$PATH E2E_RENDER=1 REMOTION_BROWSER_EXECUTABLE=/tmp/opencode/bin/chromium node --test tests/render-e2e.test.js` | **1/1 passando** em 98,6 s (dois renders MP4 reais: job do usuário A + job recuperado do usuário B) |
-| `npm run verify:build` | Passou: `index-CcWIjQyr.js` (2.071.804 bytes) com `createRoot(`, telas, Supabase e backend embutidos |
+| `npm test` | **42 testes: 41 passando, 1 ignorado (E2E sem env), 0 falhas** (~13,6 s) |
+| `PATH=/tmp/opencode/bin:$PATH E2E_RENDER=1 REMOTION_BROWSER_EXECUTABLE=/tmp/opencode/bin/chromium node --test tests/render-e2e.test.js` | **1/1 passando** em 110,2 s (dois renders MP4 reais: job do usuário A + job recuperado do usuário B) |
+| `node --test tests/agents-http.test.js tests/api-utils.test.js` | **5/5 passando** (HTTP real + Supabase falso + Ollama falso; utilitários de resposta) |
+| `npm run verify:build` | Passou após a última alteração de código: `index-Bd2tJF1t.js` (2.073.478 bytes) com `createRoot(`, telas, Supabase e backend embutidos |
 | `npm ci --dry-run --legacy-peer-deps` | `up to date` (novo `package-lock.json` consistente com `package.json`) |
-| `node --check` | OK em `server.js`, `render-service.js`, `server/mediaPolicy.js`, `server/renderPersistence.js`, `server/tempMedia.js`, `agents/*.js`, `scripts/verify-build.mjs` |
+| `node --check` | OK em `server.js`, `render-service.js`, `server/mediaPolicy.js`, `server/renderPersistence.js`, `server/tempMedia.js`, `agents/*.js`, `src/apiUtils.js`, `tests/agents-http.test.js`, `tests/api-utils.test.js`, `scripts/verify-build.mjs` |
 | `git diff --check` | Sem erros de whitespace |
 | `ffprobe` no MP4 do render real avulso | H.264 1920x1080 30 fps, 60 frames, AAC, 2,048 s, 361.451 bytes |
 
@@ -138,6 +158,8 @@ Observações:
 6. **Persistência:** RPC `claim_render_job` e `complete_render_job` chamadas; linha do job concluída com `worker_id`/lease limpos; objeto MP4 no Storage; registro em `videos_finais` com `user_id` e caminho `user/job/uuid.mp4`.
 7. **Biblioteca:** `GET /api/videos` retorna 1 vídeo para A e 0 para B; conteúdo exige token; B recebe 404; A recebe 200 com `video/mp4` e `Cache-Control: private, no-store`; `Range: bytes=0-99` retorna 206 com `content-range` e bytes corretos; URL legada `/videos/<arquivo>` exige token e confere o dono.
 8. **Recuperação após reinício:** servidor é encerrado, um job `em_fila` do usuário B é inserido no “banco” e o servidor sobe de novo; o job é recuperado, reivindicado via RPC, renderizado, finalizado e o MP4 fica disponível apenas para B.
+
+Complementarmente, `tests/agents-http.test.js` cobre em HTTP os fluxos de agentes (local e híbrido com Ollama falso), organização de roteiro, legendas, plano do Atlas, teste de conexão, isolamento da biblioteca em nuvem e validação de voz — sem chamadas externas pagas.
 
 **O que esse teste não prova:** RLS/autenticação reais do Supabase, comportamento real do Storage gerenciado, limites de rede/cota, render em container de produção e prazos de expiração.
 
@@ -172,14 +194,16 @@ Conclusão: **nenhum agente ativo simula resultado**. O único incompleto é **S
 - Renderização MP4 real neste ambiente (avulsa e via fila/E2E), com H.264/AAC confirmados por `ffprobe`.
 - E2E real do backend com Supabase simulado: auth, isolamento, fila, render, Storage, biblioteca, Range e recuperação pós-reinício.
 - Limpeza de temporários de voz em falha; editor de cenas; biblioteca (deduplicação, nomes de download, URLs `blob:`); agentes híbridos com IA real e contrato de saídas; estilo visual no projeto.
+- Frontend trata respostas HTML/não-JSON com mensagem clara em roteiro, voz, render, legendas, biblioteca, personagens, agentes e conexões de IA; valida `content-type` de áudio/vídeo antes de usar o conteúdo.
+- Testes HTTP com `server.js` real + Supabase falso + Ollama falso para agentes (local e híbrido), histórico isolado, organizar roteiro, plano, teste de conexão, legendas, biblioteca isolada e validação de voz; 4 testes unitários de `apiUtils`.
 - `package-lock.json` reproduzível, `npm ci --dry-run` OK, Dockerfile usando Chromium do sistema e `npm ci`.
-- 36 testes não-E2E + 1 E2E real passando; `verify:build`, `node --check` e `git diff --check` OK.
+- 41 testes não-E2E + 1 E2E real passando; `verify:build`, `node --check` e `git diff --check` OK.
 
 ### Parcial (implementação existe; validação real pendente)
 - **Supabase real (auth, RLS, RPCs, `agent_runs`, `videos_finais`, Storage):** só validado contra o servidor falso em memória; não testado contra o projeto Supabase real nesta etapa.
 - **Docker/Render:** Dockerfile alterado para `npm ci` e Chromium do sistema; não houve `docker build` aqui. Confirmar que `/usr/bin/chromium` existe no `node:22-bookworm-slim` com os pacotes atuais e que o build recebe `VITE_SUPABASE_URL`/`VITE_SUPABASE_PUBLIC`.
 - **Vercel/Cloudflare:** continuam precisando das variáveis `VITE_*` de build e novo deploy autorizado.
-- **Provedores de IA (incluindo Ollama):** ramos de IA dos agentes testados com `chamarIA` simulado; sem chamadas reais a Gemini/OpenAI/Anthropic/OpenRouter/Groq/Mistral/DeepSeek/xAI/Ollama aqui.
+- **Provedores de IA (incluindo Ollama):** ramos de IA dos agentes testados com `chamarIA` simulado e pelo adaptador HTTP contra um Ollama falso local (5 chamadas JSON no modo híbrido); sem chamadas reais a Gemini/OpenAI/Anthropic/OpenRouter/Groq/Mistral/DeepSeek/xAI/Ollama reais aqui.
 - **Voz real (EdgeTTS):** rotas existem e a limpeza em falha foi testada na função auxiliar; geração real de voz contra o serviço EdgeTTS não foi validada nesta etapa.
 - **Personagens 3D / interface:** compilam; falta validação visual/WebGL em celular e computador reais.
 - **Biblioteca em nuvem:** listagem, reprodução e download autenticados funcionam; exclusão de item remoto (tabela + Storage) ainda não existe.
@@ -200,13 +224,13 @@ Conclusão: **nenhum agente ativo simula resultado**. O único incompleto é **S
 3. **URLs de download:** nomes de arquivo agora são saneados no cliente; o backend continua servindo o conteúdo via proxy autenticado, sem `Content-Disposition`, o que é suficiente para o download via `blob:` + atributo `download`.
 4. **E2E e tempo:** o E2E leva ~100 s (dois renders reais) e é opt-in; incluir em CI apenas em runner com FFmpeg e Chromium.
 5. **Cancelamento de render:** o timeout aguarda até 30 s o encerramento após `cancel()`; comportamentos de processo filho em container real ainda merecem observação.
-6. **`VITE_VOICE_API_URL`:** o fallback para `window.location.origin` só funciona quando o frontend e o backend estão no mesmo domínio; em hospedagem separada, configurar no build.
+6. **`VITE_VOICE_API_URL`:** o fallback para `window.location.origin` só funciona quando o frontend e o backend estão no mesmo domínio; em hospedagem separada, configurar no build. Sem essa variável na Vercel, o frontend agora exibe uma mensagem explícita ao receber o HTML da SPA em rotas de API, mas continua sem conseguir operar o backend.
 
 ---
 
 ## 10. Próximos passos sugeridos (em ordem)
 
-1. Revisar o diff da branch `integracao/estudio-ia` (commits `52eace7` e o deste status) e autorizar push/PR.
+1. Revisar o diff da branch `integracao/estudio-ia` (até `b902a16` e o commit deste status) e autorizar push/PR.
 2. Rodar `docker build` com as variáveis `VITE_*` e validar o Chromium do sistema; confirmar no Render após deploy autorizado.
 3. Em staging com credenciais reais: validar login Supabase, RLS, RPCs de fila, Storage, biblioteca e recuperação de jobs; depois repetir o E2E apontando para o Supabase real.
 4. Validar visualmente em celular e computador: editor de cenas, seletor de estilo, biblioteca sem duplicatas, prévia 3D/WebGL e download do MP4.
@@ -241,4 +265,4 @@ Sondagens HTTP somente leitura e sem login: páginas/assets públicos da Vercel,
 
 ### Conclusão desta auditoria
 
-A integração real **não está aprovada**: o deploy público atual valida apenas a `main` v2.0.0. A branch `integracao/estudio-ia` tem validação local forte (36 testes + E2E real com Supabase simulado + render MP4 real), mas, para auditoria real das entregas novas, primeiro é necessário autorizar publicação da branch (ou indicar ambiente de staging) e combinar como serão feitos os testes autenticados e de escrita.
+A integração real **não está aprovada**: o deploy público atual valida apenas a `main` v2.0.0. A branch `integracao/estudio-ia` tem validação local forte (42 testes, incluindo HTTP com Ollama falso, + E2E real com Supabase simulado + render MP4 real), mas, para auditoria real das entregas novas, primeiro é necessário autorizar publicação da branch (ou indicar ambiente de staging) e combinar como serão feitos os testes autenticados e de escrita.
