@@ -8,7 +8,10 @@ import {
   criarSnapshotVersao
 } from './characterSchema.js';
 
-const API_URL = (import.meta.env.VITE_VOICE_API_URL || '').replace(/\/$/, '');
+const API_URL = (
+  (import.meta.env.VITE_VOICE_API_URL || '').replace(/\/$/, '') ||
+  (typeof window !== 'undefined' ? window.location.origin : '')
+);
 
 const estilos = ['3D', '2D', 'Anime', 'Cartoon'];
 const cabelos = ['Preto', 'Castanho', 'Loiro', 'Ruivo', 'Colorido'];

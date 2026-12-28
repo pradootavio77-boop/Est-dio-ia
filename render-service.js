@@ -79,21 +79,48 @@ function podarJobsAntigos() {
   }
 }
 
-async function executarComTimeout(promise, timeoutMs) {
+const ESPERA_CANCELAMENTO_MS = 30000;
+
+// Recuperado da branch do Claude (64394d3): no tempo limite, cancela de fato
+// o renderMedia e espera ele encerrar antes de liberar a fila. Sem isso, uma
+// renderização antiga poderia continuar consumindo memória/CPU e disputar o
+// arquivo de saída com outro job.
+export async function executarComCancelamento(executar, timeoutMs, {
+  esperaCancelamentoMs = ESPERA_CANCELAMENTO_MS,
+  criarSinal = async () => (await import('@remotion/renderer')).makeCancelSignal()
+} = {}) {
+  const { cancelSignal, cancel } = await criarSinal();
+  const controle = { cancelado: false };
+  const tarefa = Promise.resolve().then(() => executar({ cancelSignal, controle }));
   let timer;
+
+  const limite = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      controle.cancelado = true;
+      const erro = new Error(
+        `A renderização ultrapassou o limite de tempo (${Math.round(timeoutMs / 1000)}s). Tente um vídeo mais curto ou aumente os recursos do servidor.`
+      );
+      erro.renderTimeout = true;
+      try { cancel(); } catch {}
+      reject(erro);
+    }, timeoutMs);
+  });
+
   try {
-    return await Promise.race([
-      promise,
-      new Promise((_, reject) => {
-        timer = setTimeout(() => {
-          const erro = new Error(
-            `A renderização ultrapassou o limite de tempo (${Math.round(timeoutMs / 1000)}s). Tente um vídeo mais curto ou aumente os recursos do servidor.`
-          );
-          erro.renderTimeout = true;
-          reject(erro);
-        }, timeoutMs);
-      })
-    ]);
+    return await Promise.race([tarefa, limite]);
+  } catch (erro) {
+    if (controle.cancelado) {
+      let espera;
+      await Promise.race([
+        tarefa.catch(() => {}),
+        new Promise(resolve => {
+          espera = setTimeout(resolve, esperaCancelamentoMs);
+          espera.unref?.();
+        })
+      ]);
+      clearTimeout(espera);
+    }
+    throw erro;
   } finally {
     clearTimeout(timer);
   }
@@ -116,8 +143,9 @@ export async function executarTentativasRender(operacao, {
     } catch (erro) {
       erroFinal = erro;
       await aoFalhar(erro, tentativa);
-      // renderMedia não confirma cancelamento depois do timeout. Não concorrer
-      // com a operação original por uma segunda escrita no mesmo arquivo.
+      // Depois do timeout o renderMedia foi cancelado via cancelSignal; mesmo
+      // assim não repetimos automaticamente para não disputar recursos ou o
+      // arquivo caso o cancelamento não tenha terminado dentro da espera.
       if (erro.renderTimeout) break;
       if (tentativa < maxTentativas) await esperar(Math.min(30000, 1000 * 2 ** (tentativa - 1)));
     }
@@ -134,7 +162,9 @@ async function renderizarVideo({
   sceneDurations = [],
   audioClips = [],
   renderJobId = '',
-  onProgress = null
+  onProgress = null,
+  cancelSignal,
+  controle
 }) {
   const { renderMedia, selectComposition } = await import('@remotion/renderer');
   const outputDir = obterDiretorioSaida();
@@ -151,11 +181,13 @@ async function renderizarVideo({
     audioClips
   };
 
+  if (controle?.cancelado) throw new Error('Renderização cancelada.');
   const composition = await selectComposition({
     serveUrl,
     id: 'EstudioIA',
     inputProps
   });
+  if (controle?.cancelado) throw new Error('Renderização cancelada.');
 
   const duracaoCalculada = sceneDurations.length
     ? sceneDurations.reduce(
@@ -183,7 +215,9 @@ async function renderizarVideo({
   const memoriaAntes = capturarUsoMemoria();
   const inicio = Date.now();
 
+  if (controle?.cancelado) throw new Error('Renderização cancelada.');
   await renderMedia({
+    cancelSignal,
     composition: {
       ...composition,
       durationInFrames
@@ -200,6 +234,10 @@ async function renderizarVideo({
         onProgress(pct);
       }
     }
+  }).catch(async erro => {
+    // Remove apenas o MP4 incompleto desta própria renderização.
+    await fs.rm(outputLocation, { force: true }).catch(() => {});
+    throw erro;
   });
 
   const stat = await fs.stat(outputLocation);
@@ -339,16 +377,21 @@ function agendarExecucao(job, opcoes, onUpdate, onClaim, onFinalize) {
       await notificar();
 
       const resultado = await executarTentativasRender(
-        () => executarComTimeout(renderizarVideo({
-          ...opcoes,
-          renderJobId: job.id,
-          onProgress: pct => {
-            if (pct !== job.progresso) {
-              job.progresso = pct;
-              void notificar().catch(() => {});
+        () => executarComCancelamento(
+          ({ cancelSignal, controle }) => renderizarVideo({
+            ...opcoes,
+            renderJobId: job.id,
+            cancelSignal,
+            controle,
+            onProgress: pct => {
+              if (pct !== job.progresso) {
+                job.progresso = pct;
+                void notificar().catch(() => {});
+              }
             }
-          }
-        }), MAX_RENDER_TIMEOUT_MS),
+          }),
+          MAX_RENDER_TIMEOUT_MS
+        ),
         {
           tentativasIniciais: job.tentativas,
           maxTentativas: job.maxTentativas,

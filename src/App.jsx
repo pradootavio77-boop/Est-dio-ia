@@ -18,7 +18,10 @@ import {
 const FPS = 30;
 const DURACAO_MINIMA_CENA = 5;
 const LIMITE_TEXTO_AUDIO = 900;
-const VOICE_API_URL = (import.meta.env.VITE_VOICE_API_URL || '').replace(/\/$/, '');
+const VOICE_API_URL = (
+  (import.meta.env.VITE_VOICE_API_URL || '').replace(/\/$/, '') ||
+  (typeof window !== 'undefined' ? window.location.origin : '')
+);
 
 function dividirTexto(texto, limite = LIMITE_TEXTO_AUDIO) {
   const palavras = String(texto || '').trim().split(/\s+/);

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 import { EdgeTTS } from 'node-edge-tts';
 import { createRenderPersistence } from './server/renderPersistence.js';
+import { prepararOpcoesRender, resolverMidiasParaRender } from './server/mediaPolicy.js';
 import {
   renderVideo,
   enfileirarRender,
@@ -161,6 +162,17 @@ function exigirUsuarioMidia(req, res, next) {
   return exigirUsuario(req, res, next);
 }
 
+// Valida o payload de renderização contra URLs externas/internas e só deixa
+// o Chromium receber data: URIs ou mídia local pertencente ao usuário.
+async function prepararOpcoesRenderSeguras(corpo, req) {
+  const validado = prepararOpcoesRender(corpo || {}, { porta: PORT });
+  return resolverMidiasParaRender(validado, {
+    userId: req.usuarioId || null,
+    outputDir: OUTPUT_DIR,
+    temporaryMediaOwners
+  });
+}
+
 // EXTRAIR JSON DE FORMA SEGURA DA RESPOSTA DA IA
 function extrairJsonSeguro(textoBruto) {
   const limpo = String(textoBruto || '')
@@ -201,6 +213,7 @@ async function limparArquivosAntigos() {
         const info = await fs.stat(caminho);
         if (info.isFile() && agora - info.mtimeMs > maxIdade) {
           await fs.unlink(caminho);
+          if (ehTempAudio) temporaryMediaOwners.delete(nome);
         }
       } catch {
         // Ignora arquivo removido concorrentemente
@@ -951,6 +964,7 @@ app.get('/api/personagens', (req, res) => {
 
 // GERAÇÃO DE VOZ
 app.post('/api/voz', exigirUsuarioMidia, async (req, res) => {
+  let nomeArquivo = '';
   try {
     const { texto, voz } = req.body || {};
 
@@ -983,7 +997,7 @@ app.post('/api/voz', exigirUsuarioMidia, async (req, res) => {
 
     await fs.mkdir(OUTPUT_DIR, { recursive: true });
 
-    const nomeArquivo =
+    nomeArquivo =
       `voz-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp3`;
 
     const caminhoArquivo = path.join(
@@ -1012,6 +1026,7 @@ app.post('/api/voz', exigirUsuarioMidia, async (req, res) => {
     });
 
   } catch (erro) {
+    if (nomeArquivo) temporaryMediaOwners.delete(nomeArquivo);
     console.error('Erro ao gerar voz:', erro);
 
     return res.status(500).json({
@@ -1022,38 +1037,8 @@ app.post('/api/voz', exigirUsuarioMidia, async (req, res) => {
 });// GERAÇÃO DE VÍDEO
 app.post('/api/render', exigirUsuarioMidia, async (req, res) => {
   try {
-    const {
-      title,
-      background,
-      durationInSeconds,
-      characters,
-      scenes,
-      sceneDurations,
-      audioClips
-    } = req.body || {};
-
-    const duracao = Math.min(
-      1800,
-      Math.max(1, Number(durationInSeconds) || 10)
-    );
-
-    const resultado = await renderVideo({
-      title: title || 'Meu vídeo',
-      background: background || '#101a35',
-      durationInSeconds: duracao,
-      characters: Array.isArray(characters)
-        ? characters
-        : [],
-      scenes: Array.isArray(scenes)
-        ? scenes
-        : [],
-      sceneDurations: Array.isArray(sceneDurations)
-        ? sceneDurations
-        : [],
-      audioClips: Array.isArray(audioClips)
-        ? audioClips
-        : []
-    }, {
+    const opcoes = await prepararOpcoesRenderSeguras(req.body, req);
+    const resultado = await renderVideo(opcoes, {
       userId: req.usuarioId || null,
       onUpdate: persistirJobRender,
       onClaim: claimRenderJob,
@@ -1084,31 +1069,9 @@ app.post('/api/render', exigirUsuarioMidia, async (req, res) => {
 // === FILA ASSÍNCRONA DE RENDERIZAÇÃO E MÉTRICAS ===
 app.post('/api/render/jobs', exigirUsuarioMidia, async (req, res) => {
   try {
-    const {
-      title,
-      background,
-      durationInSeconds,
-      characters,
-      scenes,
-      sceneDurations,
-      audioClips
-    } = req.body || {};
-
-    const duracao = Math.min(
-      1800,
-      Math.max(1, Number(durationInSeconds) || 10)
-    );
-
+    const opcoes = await prepararOpcoesRenderSeguras(req.body, req);
     const { job } = await enfileirarRender(
-      {
-        title: title || 'Meu vídeo',
-        background: background || '#101a35',
-        durationInSeconds: duracao,
-        characters: Array.isArray(characters) ? characters : [],
-        scenes: Array.isArray(scenes) ? scenes : [],
-        sceneDurations: Array.isArray(sceneDurations) ? sceneDurations : [],
-        audioClips: Array.isArray(audioClips) ? audioClips : []
-      },
+      opcoes,
       {
         userId: req.usuarioId || null,
         onUpdate: persistirJobRender,
@@ -1386,6 +1349,14 @@ app.get('/videos/:fileName', exigirUsuario, async (req, res) => {
   catch { return res.status(410).json({ sucesso: false, mensagem: 'Arquivo local expirou; use a biblioteca persistente.' }); }
 });
 
+// API desconhecida deve devolver JSON, nunca o HTML da SPA.
+app.use('/api', (req, res) => {
+  res.status(404).json({
+    sucesso: false,
+    mensagem: 'Endpoint da API não encontrado.'
+  });
+});
+
 // ARQUIVOS DO APLICATIVO
 app.use(
   express.static(
@@ -1396,8 +1367,28 @@ app.use(
 // ABRIR O APLICATIVO
 app.get('*', (req, res) => {
   res.sendFile(
-    path.join(__dirname, 'dist', 'index.html')
+    path.join(__dirname, 'dist', 'index.html'),
+    erro => {
+      if (erro && !res.headersSent) {
+        res.status(503).json({
+          sucesso: false,
+          mensagem: 'Frontend não compilado ou ausente em dist/. Execute o build com as variáveis VITE_* configuradas.'
+        });
+      }
+    }
   );
+});
+
+// Erros de CORS e middleware retornam JSON em vez de HTML padrão do Express.
+app.use((erro, req, res, next) => {
+  if (res.headersSent) return next(erro);
+  const corsNegado = /origem não autorizada/i.test(erro?.message || '');
+  return res.status(corsNegado ? 403 : (erro?.status || 500)).json({
+    sucesso: false,
+    mensagem: corsNegado
+      ? 'Origem não autorizada pelo CORS.'
+      : 'Erro interno do servidor.'
+  });
 });
 
 // LIMPEZA PERIÓDICA DE TEMPORÁRIOS
@@ -1424,8 +1415,16 @@ async function recuperarFilaPersistida() {
   }
 }
 
-recuperarFilaPersistida().finally(() => {
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Estúdio IA funcionando na porta ${PORT}`);
-  });
+// O servidor precisa começar a responder (health check /api/status) mesmo se o
+// Supabase estiver lento ou indisponível no boot. A recuperação da fila roda em
+// segundo plano e tem tempo limite próprio para não prender conexões.
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`Estúdio IA funcionando na porta ${PORT}`);
+  const timerRecuperacao = setTimeout(() => {
+    console.warn('Recuperação da fila persistida ainda em andamento após 15s; servidor já está no ar.');
+  }, 15000);
+  timerRecuperacao.unref?.();
+  recuperarFilaPersistida()
+    .catch(erro => console.error('Falha ao recuperar fila persistida:', erro?.message || erro))
+    .finally(() => clearTimeout(timerRecuperacao));
 });

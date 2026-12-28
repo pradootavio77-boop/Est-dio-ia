@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from './supabase.js';
 
-const API_URL = (import.meta.env.VITE_VOICE_API_URL || '').replace(/\/$/, '');
+const API_URL = (
+  (import.meta.env.VITE_VOICE_API_URL || '').replace(/\/$/, '') ||
+  (typeof window !== 'undefined' ? window.location.origin : '')
+);
 
 const BADGE_STATUS = {
   ativo_local: { label: 'Ativo (local)', bg: '#14532d', cor: '#86efac' },

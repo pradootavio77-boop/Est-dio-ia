@@ -1,4 +1,3 @@
-
 FROM node:22-bookworm-slim
 
 RUN apt-get update && apt-get install -y \
@@ -24,6 +23,15 @@ COPY package*.json ./
 RUN npm install --legacy-peer-deps
 
 COPY . .
+
+# Variáveis públicas incorporadas ao bundle do frontend no momento do build.
+# Nunca passe aqui segredos (service role, AI_ENCRYPTION etc.).
+ARG VITE_SUPABASE_URL
+ARG VITE_SUPABASE_PUBLIC
+ARG VITE_VOICE_API_URL=
+ENV VITE_SUPABASE_URL=$VITE_SUPABASE_URL \
+    VITE_SUPABASE_PUBLIC=$VITE_SUPABASE_PUBLIC \
+    VITE_VOICE_API_URL=$VITE_VOICE_API_URL
 
 RUN npm run build
 
