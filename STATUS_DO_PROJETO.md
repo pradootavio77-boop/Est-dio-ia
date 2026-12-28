@@ -9,17 +9,16 @@ Nenhum push, deploy, merge de PR, SQL ou alteração em produção foi executado
 
 ## 1. Resumo executivo
 
-- **Integração de branches:** `origin/main` (PR #5, `Opradodigital`) + `audit-pr4` (commits `0248543` da PR #4 até `61321a6`, incluindo os dois commits locais `a812be2` e `61321a6`) + PR #3 (`c0b2624`, personagens 3D e consistência) reunidos em `integracao/estudio-ia`.
-- **PR #4:** já estava totalmente contida em `audit-pr4` (`git log HEAD..origin/etapa-5/agentes-infra-fila-ollama` vazio); não foi necessário novo merge.
-- **Branch do Claude (`64394d3`):** recursos ausentes foram portados para a integração: `server/mediaPolicy.js` (bloqueio de URLs externas/internas/arquivo e mídia local resolvida apenas para o dono) e cancelamento real do `renderMedia` com `makeCancelSignal` em `render-service.js`.
-- **Frontend/build:** build agora falha com mensagem explícita quando faltam `VITE_SUPABASE_URL`/`VITE_SUPABASE_PUBLIC` (antes "passava" gerando bundle vazio sem a aplicação). Script `npm run verify:build` comprova que o bundle gerado contém a aplicação completa e os marcadores esperados.
-- **Backend:** servidor sobe e responde `/api/status` mesmo com Supabase lento/indisponível no boot; rotas `/api/*` desconhecidas e erros de CORS retornam JSON, não HTML da SPA.
-- **Testes:** 26/26 passando localmente (eram 16), incluindo 10 novos testes de política de mídia, cancelamento real, HTTP do backend/CORS e proteção de mídia.
-- **Pendências bloqueadas por ambiente:** renderização MP4 real (sem FFmpeg/Chromium/Docker aqui), testes com Supabase/Storage/IA reais e validação nos deploys públicos (Render/Vercel/Cloudflare).
+- **Integração de branches:** `origin/main` (PR #5, `Opradodigital`) + `audit-pr4` (`0248543` até `61321a6`, incluindo `a812be2` e `61321a6`) + PR #3 (`c0b2624`, personagens 3D e consistência) reunidos em `integracao/estudio-ia`.
+- **Renderização MP4 real:** validada neste ambiente após instalar FFmpeg/ffprobe 8.1.4 e obter um Chromium local funcional. Um render real de 2 s gerou MP4 H.264 1920x1080/30 fps com AAC, confirmado por `ffprobe`. `render-service.js` agora aceita `REMOTION_BROWSER_EXECUTABLE` e o Dockerfile usa o Chromium instalado na imagem.
+- **Teste E2E real do backend:** `tests/render-e2e.test.js` sobe `server.js` de verdade contra um Supabase falso em memória (auth, REST, RPCs de fila e Storage) e cobre login, isolamento entre dois usuários, política de mídia, os 12 agentes, fila, render MP4 real, upload ao Storage, biblioteca, reprodução com `Range`, URL legada e recuperação de job após reinício. Passou 1/1 em 98,6 s.
+- **Correções desta etapa:** limpeza de áudio temporário em falha de voz; editor de cenas (limite de duração, alinhamento de durações ao mover/excluir/adicionar, padrões de nova cena, ids únicos); biblioteca (deduplicação local x nuvem por `renderJobId`, nomes de download seguros, revogação de URLs `blob:`, estado “Abrindo...”); agentes (IA real para Avatar, Mundo, Cinema e Vision; saídas alinhadas ao registro; limite de chamadas respeitado); seletor de estilo visual no projeto.
+- **Auditoria dos 12 agentes:** 11 executam tarefas reais (4 híbridos com IA opcional + Script já híbrido = 5 híbridos; 6 locais), e **Sonic** é o único ainda **parcial**: apenas planeja trilha/cues de SFX, sem síntese externa de música/SFX, como o próprio registro e a interface informam.
+- **Testes automatizados:** `npm test` com 37 testes (36 passando + 1 E2E ignorado sem variáveis); com `E2E_RENDER=1` e Chromium configurado, o E2E real passa e fecha 37/37. `npm run verify:build` e `node --check` passam.
 
 Estimativa honesta de conclusão:
-- **Código/integração local:** ~70%.
-- **Validado ponta a ponta em ambiente real (produção/staging):** ~35–40%.
+- **Código/integração local:** ~85%.
+- **Validado ponta a ponta em ambiente real (produção/staging com credenciais):** ~40% — o render MP4 real e o fluxo E2E com Supabase simulado estão comprovados; falta validar contra o Supabase/Render/Vercel reais e em dispositivo real.
 
 ---
 
@@ -30,118 +29,182 @@ Estimativa honesta de conclusão:
 - `audit-pr4`: `61321a6` (8 commits à frente da `origin/main`: `0248543`, `502e6ce`, `4bb2d77`, `2db34c7`, `d3e6d1d`, `a33db02`, `a812be2`, `61321a6`).
 - `origin/etapa-4/personagens-consistencia-3d` (PR #3, OPEN): `c0b2624`.
 - `origin/etapa-5/agentes-infra-fila-ollama` (PR #4, OPEN): `0248543` — já ancestral de `audit-pr4`.
-- `origin/correcoes/fila-seguranca-biblioteca` (Claude): `64394d3` — usada como referência para portar `mediaPolicy.js` e cancelamento real; a branch não foi mergeada.
+- `origin/correcoes/fila-seguranca-biblioteca` (Claude): `64394d3` — referência para portar `mediaPolicy.js` e cancelamento real; não foi mergeada.
 - `origin/ajuste/render-yaml-nome-servico` (PR #5): `b428ff5` — já contida em `origin/main`.
 
 ### Commits da branch de integração
-- `900f5bf` — `Integra audit-pr4 na branch de integracao` (merge de `audit-pr4` em `origin/main`; preserva `a812be2`/`61321a6` e mantém `Opradodigital` no `render.yaml`, revisado manualmente).
-- `8c5278c` — `Integra PR #3 (personagens 3D e consistencia) na branch de integracao` (merge de `origin/etapa-4/personagens-consistencia-3d`; sem conflitos textuais).
+- `900f5bf` — `Integra audit-pr4 na branch de integracao` (merge de `audit-pr4` em `origin/main`; preserva `a812be2`/`61321a6` e mantém `Opradodigital` no `render.yaml`).
+- `8c5278c` — `Integra PR #3 (personagens 3D e consistencia) na branch de integracao` (sem conflitos textuais).
 - `2c78fcd` — `Recupera politica de midia e cancelamento real, corrige build e endurece backend` (código, configuração, testes e `server/mediaPolicy.js`).
-- Commit seguinte — `Documenta status real do projeto na branch de integracao` (este arquivo).
+- `05b0d4b` — `Documenta status real do projeto na branch de integracao`.
+- `52eace7` — `Adiciona teste E2E real, corrige editor, biblioteca, agentes e limpeza de voz` (código, testes, `package-lock.json`, Dockerfile, `.env.example`, `render-service.js`, `server/tempMedia.js`, `src/sceneUtils.js`, `src/libraryUtils.js`).
+- Commit seguinte — atualização deste `STATUS_DO_PROJETO.md`.
 
 ### Observação sobre PRs
-- As PRs #3 e #4 continuam **OPEN** no GitHub; nada foi mergeado no remoto. A branch `integracao/estudio-ia` é local e ainda não foi enviada (sem push).
-- `render.yaml` manteve `name: Opradodigital` e `branch: main`, com as variáveis novas da `audit-pr4` (`RENDER_CONCURRENCY`, `MAX_RENDER_TIMEOUT_MS`, `TEMP_MAX_AGE_MS`, `VIDEO_MAX_AGE_MS`, `SUPABASE_VIDEO_BUCKET`, `OLLAMA_BASE_URL`, `OLLAMA_DEFAULT_MODEL` etc.).
-- `render.yaml` não foi alterado nesta etapa; o deploy do Render a partir de `main` ainda não contém a integração até que a branch seja revisada/mergeada e enviada com autorização.
+- As PRs #3 e #4 continuam **OPEN** no GitHub; nada foi mergeado no remoto. A branch `integracao/estudio-ia` é local e não foi enviada (sem push).
+- `render.yaml` manteve `name: Opradodigital` e `branch: main`; não foi alterado nesta etapa. O deploy do Render a partir de `main` ainda não contém a integração até revisão/merge/envio autorizados.
 
 ---
 
-## 3. Alterações realizadas nesta etapa
+## 3. Ambiente local de render (real)
 
-### 3.1 Segurança de mídia no render (`server/mediaPolicy.js`, `server.js`)
-- Criado `server/mediaPolicy.js` a partir da branch `64394d3`, adaptado ao modelo de mídia autenticada da `audit-pr4`:
-  - `midiaSegura`: aceita apenas `data:image/*` (imagem) / `data:audio/*` (áudio) ou caminho local `/videos/<arquivo>` com extensão permitida; descarta host externo e normaliza para `127.0.0.1`; recusa `http(s)` externo, `localhost`, IPs internos, `file:`, path traversal e `data:` de tipo errado.
-  - `prepararOpcoesRender`: valida `characters[].image`, `scenes[].imageData`, `audioClips[].src`; limpa `background`/`skin`/`accentColor` não-hexadecimais; limita título (200), duração (1–1800s) e lista de clipes; descarta clipes de áudio sem `src`.
-  - `resolverMidiasParaRender`: converte áudio local em `data:` URI somente se `temporaryMediaOwners` confirmar que o arquivo pertence ao usuário autenticado e o arquivo existir em `OUTPUT_DIR`, dentro do diretório e dentro do limite de 15 MB; imagem local é recusada.
-- `server.js`: `POST /api/render` e `POST /api/render/jobs` agora passam por `prepararOpcoesRenderSeguras(req.body, req)` antes de renderizar/enfileirar. Erros de política retornam HTTP 400 com `sucesso: false`.
-- Limpeza: ao remover áudio temporário expirado em `limparArquivosAntigos`, a entrada correspondente é removida de `temporaryMediaOwners`; se a geração de voz falhar, a entrada criada também é removida.
-
-### 3.2 Cancelamento real do render (`render-service.js`)
-- Portado de `64394d3`: `executarComCancelamento(executar, timeoutMs, { esperaCancelamentoMs, criarSinal })`:
-  - cria `cancelSignal` via `makeCancelSignal()` do `@remotion/renderer` (injetável nos testes);
-  - no timeout, marca `controle.cancelado`, chama `cancel()` e aguarda o encerramento da tarefa por até 30s antes de rejeitar com `erro.renderTimeout = true`;
-  - `renderizarVideo` recebe `cancelSignal`/`controle`, aborta antes de `selectComposition`/`renderMedia` se já cancelado, passa `cancelSignal` ao `renderMedia` e remove o MP4 incompleto em caso de erro;
-  - timeout continua não sendo repetido por `executarTentativasRender`.
-
-### 3.3 Build do frontend (`vite.config.js`, `Dockerfile`, `scripts/verify-build.mjs`, `package.json`, `src/*.jsx`)
-- `vite.config.js`: em `command === 'build'`, exige `VITE_SUPABASE_URL` e `VITE_SUPABASE_PUBLIC` (lidas de `.env*` e de `process.env`); sem elas o build falha com mensagem clara em vez de gerar bundle vazio.
-- `src/App.jsx`, `src/AIConnections.jsx`, `src/CharacterCreator.jsx`, `src/AgentsPanel.jsx`: quando `VITE_VOICE_API_URL` não está definida, usam `window.location.origin` como fallback (permite o backend servindo o próprio frontend em produção/servidor único).
-- `Dockerfile`: adicionados `ARG`/`ENV` de build `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLIC` e `VITE_VOICE_API_URL` antes de `npm run build` (nenhum segredo é passado).
-- `package.json`: versão `2.1.0` (alinha com `/api/status`) e script `verify:build`.
-- `scripts/verify-build.mjs`: executa build Vite com valores públicos fictícios em diretório temporário e verifica presença de `createRoot(`, `Entrar na conta`, `Equipe IA`, `Meus vídeos`, URL do Supabase e URL do backend no bundle, além do tamanho mínimo do bundle principal.
-
-### 3.4 Robustez do backend (`server.js`)
-- Startup não bloqueia mais no `recuperarFilaPersistida()`: `app.listen` ocorre primeiro e a recuperação roda em segundo plano (com aviso após 15s se ainda estiver em andamento). Antes, com Supabase lento/inalcançável, o servidor nem subia e o health check `/api/status` ficava indisponível.
-- Middleware final para `/api/*` inexistente retorna `404` JSON (`{ sucesso: false, mensagem: ... }`) em vez do HTML da SPA.
-- Fallback da SPA (`app.get('*')`) retorna `503` JSON se `dist/index.html` não existir, com orientação para compilar com as variáveis `VITE_*`.
-- Error handler do Express retorna JSON para erros de CORS (403) e demais erros (status do erro ou 500), em vez da página HTML padrão.
-
-### 3.5 Testes adicionados
-- `tests/media-policy.test.js` (5 testes): aceitação de `data:`/áudio local, recusa de URLs externas/internas/`file:`/traversal/`data:` inválido, sanitização de campos que chegam ao Chromium, conversão de áudio local do próprio usuário em `data:` URI, recusa de áudio de outro usuário/imagem local/arquivo ausente.
-- `tests/render-cancel.test.js` (3 testes): retorno normal antes do timeout; cancelamento + espera de encerramento + `renderTimeout` no timeout; limite máximo de espera do cancelamento.
-- `tests/backend-http.test.js` (2 testes): sobe o servidor real em porta livre e valida `/api/status` (versão 2.1.0, `authVozRenderAtiva`, `corsRestrito`, `totalAgentes: 12`, fila), `/api/agentes` (12 agentes), respostas 401/404 JSON em rotas protegidas/inexistentes e CORS permitido/negado com JSON 403.
+- **FFmpeg/ffprobe 8.1.4** instalados no Alpine 3.24.2 aarch64 do workspace.
+- **Chromium 158.0.8127.107 (musl)** obtido do pacote Alpine `chromium-158.0.8127.107-r0.apk` e extraído em `/tmp/opencode/alpine-chrom`, com `LD_LIBRARY_PATH` próprio.
+- **Adaptações locais (fora do repositório):**
+  - `/tmp/opencode/bin/chromium`: wrapper que adiciona `--no-sandbox --disable-dev-shm-usage` e `LD_LIBRARY_PATH`.
+  - `/tmp/opencode/bin/setpriv`: wrapper que remove `--pdeathsig SIGKILL`, incompatível com o BusyBox `setpriv` deste ambiente; o Remotion no Linux o utiliza.
+- **Render real avulso:** `/tmp/opencode/render-out/video-job-1798435388392-c7cc6011.mp4`, 361.451 bytes, 2 s de vídeo (60 frames, 30 fps), 1920x1080, H.264 + AAC, duração 2,048 s, `ffprobe` OK, ~39,6 s de render.
+- **No repositório:** `render-service.js` lê `REMOTION_BROWSER_EXECUTABLE` e repassa `browserExecutable` a `selectComposition` e `renderMedia`. O `Dockerfile` define `ENV REMOTION_BROWSER_EXECUTABLE=/usr/bin/chromium` e não baixa mais o Chrome Headless Shell com `npx remotion browser ensure`.
 
 ---
 
-## 4. Evidências de verificação local
+## 4. Alterações realizadas nesta etapa
+
+### 4.1 Render, navegador e teste E2E (`render-service.js`, `Dockerfile`, `tests/render-e2e.test.js`)
+- Suporte a `REMOTION_BROWSER_EXECUTABLE` (sem alterar o comportamento padrão quando ausente).
+- `Dockerfile`: `npm ci --legacy-peer-deps` (instalação reproduzível pelo `package-lock.json`), Chromium do sistema via `REMOTION_BROWSER_EXECUTABLE=/usr/bin/chromium`, remoção do download `npx remotion browser ensure`.
+- `package.json`: dependências que estavam como `latest` foram fixadas nas versões instaladas (`react`/`react-dom` 19.3.1, `vite` 8.4.6, `@vitejs/plugin-react` 6.4.0, `three` 0.188.0, `lucide-react` 1.96.0); `package-lock.json` novo commitado.
+- `.env.example`: documenta `REMOTION_BROWSER_EXECUTABLE`.
+- `tests/render-e2e.test.js`: E2E opcional (só roda com `E2E_RENDER=1` e `REMOTION_BROWSER_EXECUTABLE`), usando Supabase falso HTTP em memória.
+
+### 4.2 Limpeza de áudio temporário (`server/tempMedia.js`, `server.js`)
+- `removerMidiaTemporaria` apaga o arquivo parcial (usando `path.basename`, sem sair de `OUTPUT_DIR`) e libera a posse em `temporaryMediaOwners`.
+- `GET /api/testar-voz` e `POST /api/voz` agora limpam arquivo e posse quando a geração EdgeTTS falha; `testar-voz` ganhou sufixo aleatório no nome para evitar colisão no mesmo milissegundo.
+- Limitação: a limpeza é testada diretamente na função (`tests/temp-media.test.js`); uma falha real do EdgeTTS não foi reproduzida de forma determinística nos testes de rota.
+
+### 4.3 Editor de cenas (`src/sceneUtils.js`, `src/EditorCenas.jsx`, `tests/editor-utils.test.js`)
+- Duração limitada ao intervalo 1–300 s tanto ao digitar quanto ao normalizar dados existentes.
+- Mover, excluir e adicionar cenas mantém `sceneDurations` alinhado à quantidade de cenas (antes podia ficar com `undefined`/tamanho divergente).
+- Novas cenas já nascem com `camera`, `transicao`, `legendaCustom`, `notaAudio` e `durationInSeconds`, e usam id único (`crypto.randomUUID` quando disponível).
+- Funções puras extraídas para `sceneUtils.js` e cobertas por 3 testes.
+
+### 4.4 Biblioteca de vídeos (`src/libraryUtils.js`, `src/App.jsx`, `tests/library-utils.test.js`)
+- Deduplicação: vídeo renderizado no servidor é salvo no aparelho com `renderJobId` e não aparece duplicado como item local + item da nuvem. Se o item local for excluído, o item da nuvem volta a aparecer.
+- Nomes de download saneados (`nomeArquivoDownload`): sem acentos/caracteres inválidos, limite de 80 caracteres, extensão garantida. Aplicado ao vídeo pronto, itens locais e itens da nuvem.
+- URLs `blob:` da nuvem são revogadas ao trocar de usuário, ao sair da lista e ao desmontar; abrir vídeo da nuvem tem estado “Abrindo...” e evita cliques duplicados.
+- Limitação: a biblioteca em nuvem continua sem botão de exclusão do item remoto (só a biblioteca local exclui); não há rota `DELETE` autenticada para `videos_finais`/Storage no backend.
+
+### 4.5 Equipe dos 12 agentes (`agents/orchestrator.js`, `agents/registry.js`, `src/AgentsPanel.jsx`, `tests/agents-orchestrator.test.js`)
+- **IA real adicionada aos agentes que o registro já anunciava como híbridos, mas executavam só localmente:** Avatar (refina fichas de consistência), Mundo (cenários/paleta), Cinema (storyboard, agora com IA sempre que `usarIA` está ativo; antes exigia flag `enriquecerComIA` que a interface não enviava) e Vision (guia visual e prompts de imagem). Script já tinha IA; os 5 consomem 5 chamadas de IA quando o modo IA está ativo (dentro do limite padrão de 8).
+- Respostas de IA são validadas e sanitizadas (nomes, cores hex, câmera/transição permitidas, limites de tamanho); se um agente falhar, a execução fica `parcial` com o erro registrado e os outros continuam. O limite `MAX_AGENT_AI_CALLS` é respeitado e reportado.
+- `saidasEsperadas` do registro alinhadas às saídas reais: Atlas, Script (`title`, `genero`, `scenes`), Voice (`planoVoz`) e Editor (`projetoMontado` com legendas) agora entregam exatamente o que declaram; teste percorre os 12 agentes e confere cada chave declarada.
+- Voice descrito com precisão: planeja/dividir narração e estima duração; a síntese do áudio ocorre em `POST /api/voz`. Sonic permanece `parcial_planejamento` (sem geração externa de música/SFX).
+- `AgentsPanel`: status desconhecido não é mais exibido como “Ativo (local)”, e o estilo visual do projeto é enviado ao orquestrador.
+- Testes do orquestrador: 4 (pipeline local + contrato de saídas, modo IA com 5 agentes híbridos, falha parcial de IA, limite de chamadas).
+
+### 4.6 Estilo visual no projeto (`src/App.jsx`, `server.js`)
+- Seletor “Estilo visual” no Criador de histórias (2D animado, 3D, Realista, Anime, Cartoon, Documentário, Publicidade).
+- `estiloVisual` é enviado a `POST /api/organizar-roteiro` (incluído no prompt), ao painel/orquestrador dos agentes e ao payload de renderização.
+
+### 4.7 Robustez anterior preservada
+- `server/mediaPolicy.js` (bloqueio de mídia externa/interna), cancelamento real via `makeCancelSignal`, build que falha sem `VITE_SUPABASE_*`, `verify:build`, startup não bloqueante, 404/erros JSON para API/CORS/SPA ausente e limpeza de `temporaryMediaOwners` em arquivos expirados continuam no código e passando nos testes.
+
+---
+
+## 5. Evidências de verificação local
 
 Executado em 2026-12-28, neste workspace (Node v24.24.0, npm 11.12.1):
 
 | Verificação | Resultado |
 |---|---|
-| `npm test` | **26/26 passando** (8,9s) |
-| `node --test tests/backend-http.test.js` | 2/2 passando |
-| `npm run verify:build` | Passou: `index-*.js` ~2,15 MB com `createRoot(`, telas, Supabase e backend embutidos (após integração da PR #3, que adiciona Three.js e aumenta o bundle) |
-| `vite build` sem `VITE_SUPABASE_*` | Falha com código 1 e mensagem `Build interrompido: variáveis obrigatórias ausentes: VITE_SUPABASE_URL, VITE_SUPABASE_PUBLIC` |
-| `node --check` | OK em `server.js`, `render-service.js`, `server/mediaPolicy.js`, `server/renderPersistence.js`, `agents/*.js`, `scripts/verify-build.mjs` |
+| `npm test` | **37 testes: 36 passando, 1 ignorado (E2E sem env), 0 falhas** (~12,7 s) |
+| `PATH=/tmp/opencode/bin:$PATH E2E_RENDER=1 REMOTION_BROWSER_EXECUTABLE=/tmp/opencode/bin/chromium node --test tests/render-e2e.test.js` | **1/1 passando** em 98,6 s (dois renders MP4 reais: job do usuário A + job recuperado do usuário B) |
+| `npm run verify:build` | Passou: `index-CcWIjQyr.js` (2.071.804 bytes) com `createRoot(`, telas, Supabase e backend embutidos |
+| `npm ci --dry-run --legacy-peer-deps` | `up to date` (novo `package-lock.json` consistente com `package.json`) |
+| `node --check` | OK em `server.js`, `render-service.js`, `server/mediaPolicy.js`, `server/renderPersistence.js`, `server/tempMedia.js`, `agents/*.js`, `scripts/verify-build.mjs` |
 | `git diff --check` | Sem erros de whitespace |
-| `git merge-tree` PR #3 / PR #4 | Sem conflitos; PR #4 já contida em `audit-pr4` |
+| `ffprobe` no MP4 do render real avulso | H.264 1920x1080 30 fps, 60 frames, AAC, 2,048 s, 361.451 bytes |
 
-Observação: `node --check` não se aplica a arquivos `.jsx` (sintaxe JSX não é reconhecida pelo Node puro); a validação dos `.jsx` é feita pelo build Vite (`verify:build`) e pela checagem de sintaxe de produção do Vite.
+Observações:
+- `node --check` não se aplica a `.jsx`; a validação dos `.jsx` é feita pelo build Vite (`verify:build`).
+- O build Docker não foi executado neste workspace (sem Docker); a mudança do Dockerfile precisa ser confirmada em `docker build`/Render.
+- O E2E é opcional por design para não exigir Chromium/FFmpeg na suíte rápida local. Rodar sem `E2E_RENDER=1` apenas ignora o teste.
 
 ---
 
-## 5. O que está concluído, parcial ou pendente/bloqueado
+## 6. O que o E2E real cobre (com Supabase falso em memória)
+
+`tests/render-e2e.test.js` sobe `server.js` real apontando `SUPABASE_URL` para um servidor HTTP local que implementa `/auth/v1/user`, `/rest/v1/*` (tabelas `render_jobs`, `videos_finais`, `agent_runs`, com filtros/ordenação/upsert) e `/storage/v1/object/videos-finais/*` (upload, leitura e `Range`). Foram validados:
+
+1. **Autenticação:** `POST /api/render/jobs` sem token e com token inválido retornam 401.
+2. **Política de mídia:** imagem com URL externa é recusada com 400 antes de renderizar.
+3. **Agentes:** execução local dos 12 agentes pelo endpoint real, com histórico em `agent_runs` isolado por usuário (A vê 1 execução; B vê 0).
+4. **Fila e isolamento:** usuário A cria job (HTTP 202, id `job-*`); usuário B recebe 404 ao consultar e não vê o job na listagem.
+5. **Render MP4 real:** job conclui com 100%, `videoUrl` `/api/videos/by-job/<id>/content`, métricas de 30 frames a 30 fps, MP4 com assinatura `ftyp` e tamanho > 10 kB.
+6. **Persistência:** RPC `claim_render_job` e `complete_render_job` chamadas; linha do job concluída com `worker_id`/lease limpos; objeto MP4 no Storage; registro em `videos_finais` com `user_id` e caminho `user/job/uuid.mp4`.
+7. **Biblioteca:** `GET /api/videos` retorna 1 vídeo para A e 0 para B; conteúdo exige token; B recebe 404; A recebe 200 com `video/mp4` e `Cache-Control: private, no-store`; `Range: bytes=0-99` retorna 206 com `content-range` e bytes corretos; URL legada `/videos/<arquivo>` exige token e confere o dono.
+8. **Recuperação após reinício:** servidor é encerrado, um job `em_fila` do usuário B é inserido no “banco” e o servidor sobe de novo; o job é recuperado, reivindicado via RPC, renderizado, finalizado e o MP4 fica disponível apenas para B.
+
+**O que esse teste não prova:** RLS/autenticação reais do Supabase, comportamento real do Storage gerenciado, limites de rede/cota, render em container de produção e prazos de expiração.
+
+---
+
+## 7. Auditoria dos 12 agentes
+
+| Agente | Status | Executa de verdade? |
+|---|---|---|
+| Atlas | `ativo_local` | Sim: seleciona agentes, monta ondas paralelas e plano real (sem custo de IA). |
+| Script | `ativo_hibrido` | Sim: estrutura roteiro em cenas localmente ou via IA (quando `usarIA` e há roteiro). |
+| Avatar | `ativo_hibrido` | Sim: fichas/elenco por cena localmente e refinamento real via IA quando ativada. |
+| Mundo | `ativo_hibrido` | Sim: cenários/paleta locais e geração real via IA quando ativada. |
+| Cinema | `ativo_hibrido` | Sim: storyboard local e via IA quando ativada. |
+| Vision | `ativo_hibrido` | Sim: guia visual + prompts locais ou via IA quando ativada. |
+| Voice | `ativo_local` | Sim, em parte: planeja/dividir narração e estima duração; o áudio real é gerado por `POST /api/voz` (EdgeTTS), fora do pipeline. |
+| Sonic | `parcial_planejamento` | **Parcial:** sugere trilha por gênero e cues de SFX por cena; não gera arquivos de música/SFX. |
+| Motion | `ativo_local` | Sim: diretrizes de ação/câmera/transição por cena. |
+| Legenda | `ativo_local` | Sim: gera SRT, VTT, blocos e alertas de acessibilidade reais. |
+| Editor | `ativo_local` | Sim: consolida cenas, durações, direção e legendas em `projetoMontado`. |
+| Guardião | `ativo_local` | Sim: auditoria objetiva com erros, avisos, recomendações e nota. |
+
+Conclusão: **nenhum agente ativo simula resultado**. O único incompleto é **Sonic** (planejamento sem síntese), explicitamente sinalizado no registro, na UI e nas saídas.
+
+---
+
+## 8. O que está concluído, parcial ou pendente/bloqueado
 
 ### Concluído e verificado localmente
-- Branch de integração com `origin/main` + `audit-pr4` + PR #3; PR #4 confirmada contida; `render.yaml` revisado mantendo `Opradodigital`.
-- Política de mídia (`mediaPolicy.js`) aplicada nas rotas de render ponta a ponta (payload) e testada.
-- Cancelamento real do `renderMedia` por timeout com espera limitada, testado com sinal simulado.
-- Build falha de forma explícita sem variáveis obrigatórias; `verify:build` comprova o bundle completo com variáveis.
-- Startup não bloqueante, 404/erros JSON para API/CORS/SPA ausente, limpeza de `temporaryMediaOwners`.
-- 26 testes automatizados passando.
+- Integração `origin/main` + `audit-pr4` + PR #3; PR #4 confirmada contida; `render.yaml` mantido com `Opradodigital`.
+- Política de mídia, cancelamento real e robustez do backend (etapa anterior, testes mantidos).
+- Renderização MP4 real neste ambiente (avulsa e via fila/E2E), com H.264/AAC confirmados por `ffprobe`.
+- E2E real do backend com Supabase simulado: auth, isolamento, fila, render, Storage, biblioteca, Range e recuperação pós-reinício.
+- Limpeza de temporários de voz em falha; editor de cenas; biblioteca (deduplicação, nomes de download, URLs `blob:`); agentes híbridos com IA real e contrato de saídas; estilo visual no projeto.
+- `package-lock.json` reproduzível, `npm ci --dry-run` OK, Dockerfile usando Chromium do sistema e `npm ci`.
+- 36 testes não-E2E + 1 E2E real passando; `verify:build`, `node --check` e `git diff --check` OK.
 
 ### Parcial (implementação existe; validação real pendente)
-- **Renderização MP4 real (Remotion + Chromium + FFmpeg):** código e fila persistente prontos/testados com stubs; não foi possível executar render real neste ambiente (sem `ffmpeg`, `chromium`, `docker`).
-- **Autenticação/Supabase/Storage:** rotas protegidas e persistência testadas com mocks/stubs; não testadas contra o projeto Supabase real nesta etapa.
-- **Integração visual/deploy:** frontend compila e contém a aplicação, mas não foi validado em navegador/celular real nem nos deploys públicos.
-- **Provedores de IA (incluindo Ollama):** código presente e testado localmente por contrato/mocks em etapas anteriores; sem teste com chaves/modelos reais aqui.
-- **Personagens 3D (PR #3):** integrados e compilando; falta validação visual/WebGL em dispositivo real.
+- **Supabase real (auth, RLS, RPCs, `agent_runs`, `videos_finais`, Storage):** só validado contra o servidor falso em memória; não testado contra o projeto Supabase real nesta etapa.
+- **Docker/Render:** Dockerfile alterado para `npm ci` e Chromium do sistema; não houve `docker build` aqui. Confirmar que `/usr/bin/chromium` existe no `node:22-bookworm-slim` com os pacotes atuais e que o build recebe `VITE_SUPABASE_URL`/`VITE_SUPABASE_PUBLIC`.
+- **Vercel/Cloudflare:** continuam precisando das variáveis `VITE_*` de build e novo deploy autorizado.
+- **Provedores de IA (incluindo Ollama):** ramos de IA dos agentes testados com `chamarIA` simulado; sem chamadas reais a Gemini/OpenAI/Anthropic/OpenRouter/Groq/Mistral/DeepSeek/xAI/Ollama aqui.
+- **Voz real (EdgeTTS):** rotas existem e a limpeza em falha foi testada na função auxiliar; geração real de voz contra o serviço EdgeTTS não foi validada nesta etapa.
+- **Personagens 3D / interface:** compilam; falta validação visual/WebGL em celular e computador reais.
+- **Biblioteca em nuvem:** listagem, reprodução e download autenticados funcionam; exclusão de item remoto (tabela + Storage) ainda não existe.
 
 ### Pendente / bloqueado
 - Push da branch `integracao/estudio-ia` e eventual abertura/atualização de PR (requer autorização; não feito).
 - Merge das PRs #3 e #4 no GitHub e deploy autorizado.
-- Configurar variáveis de build no Render (Docker) / Vercel / Cloudflare, incluindo `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLIC` e `VITE_VOICE_API_URL`; sem isso o build agora falha de propósito (em vez de publicar bundle vazio).
-- Validar `/api/status`, `/api/agentes`, login e render MP4 real nos ambientes publicados após novo deploy.
-- `supabase/schema.sql`: **não executado nem reexecutado nesta etapa**. Conforme informação anterior, o schema já foi aplicado; qualquer nova migração/ajuste de RLS/RPC deve ser avaliado antes de rodar.
-- Testes de carga multiusuário, meta de 50 vídeos/dia, vídeos longos, geração de vídeo por IA e mixagem real de música/SFX continuam pendentes de produto/infraestrutura.
+- Configurar variáveis de build no Render/Vercel/Cloudflare; validar `/api/status`, login, agentes, render e biblioteca nos ambientes publicados.
+- `supabase/schema.sql`: **não executado nem reexecutado nesta etapa**; o schema já foi aplicado em produção e nenhuma migração/ajuste de RLS deve ser rodado sem avaliação e autorização.
+- Síntese real de música/SFX (Sonic), exclusão de vídeo na nuvem, vídeos longos (até 1800 s), teste de carga multiusuário e meta de 50 vídeos/dia continuam pendentes de produto/infraestrutura.
 
 ---
 
-## 6. Riscos e observações para a próxima etapa
+## 9. Riscos e observações para a próxima etapa
 
-1. **Render Docker + Vite:** `npm run build` roda dentro do Dockerfile e precisa receber `VITE_SUPABASE_URL` e `VITE_SUPABASE_PUBLIC` como build args (ou `ENV` antes do build) no painel/blueprint do Render. O `render.yaml` atual não declara `buildArgs` do Docker; verificar como o Render injeta essas variáveis ou migrar para configuração de runtime (ex.: `/config.js` gerado pelo servidor). Enquanto isso, o deploy pode falhar no build — o que é preferível ao bundle vazio, mas precisa ser resolvido antes de publicar.
-2. **Vercel/Cloudflare:** precisam das mesmas variáveis `VITE_*` no build; bundles antigos em produção não serão corrigidos sem novo deploy autorizado.
-3. **PR #3:** o merge foi automático sem conflitos textuais, mas a validação funcional (Three.js/WebGL no celular, imagem real no vídeo) só será confirmada em ambiente real.
-4. **Cancelamento de render:** o timeout agora aguarda até 30s o encerramento após `cancel()`; se o Remotion não encerrar, o job é marcado com erro e a fila é liberada, mas o processo filho pode levar mais tempo — validar em container real com Chromium.
-5. **`server.js`:** o fallback de `VITE_VOICE_API_URL` para `window.location.origin` faz os avisos de "não configurado" só aparecerem quando a chamada falha; se o frontend for hospedado separado do backend, configurar `VITE_VOICE_API_URL` no build.
+1. **Build Docker + Vite:** o `Dockerfile` exige `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLIC` e (opcionalmente) `VITE_VOICE_API_URL` como `ARG`/`ENV` antes de `npm run build`. O `render.yaml` não declara `buildArgs` de Docker; confirmar como o Render injeta essas variáveis ou migrar para configuração de runtime (ex.: `/config.js` gerado pelo servidor). Sem elas o build falha de propósito, em vez de publicar bundle vazio.
+2. **Chromium no Docker:** `REMOTION_BROWSER_EXECUTABLE=/usr/bin/chromium` foi validado localmente com um Chromium musl extraído manualmente; no Debian bookworm do Dockerfile o caminho e as bibliotecas precisam ser confirmados no primeiro `docker build`/deploy. O wrapper local de `setpriv` era específico do Alpine/BusyBox e não é necessário no Debian.
+3. **URLs de download:** nomes de arquivo agora são saneados no cliente; o backend continua servindo o conteúdo via proxy autenticado, sem `Content-Disposition`, o que é suficiente para o download via `blob:` + atributo `download`.
+4. **E2E e tempo:** o E2E leva ~100 s (dois renders reais) e é opt-in; incluir em CI apenas em runner com FFmpeg e Chromium.
+5. **Cancelamento de render:** o timeout aguarda até 30 s o encerramento após `cancel()`; comportamentos de processo filho em container real ainda merecem observação.
+6. **`VITE_VOICE_API_URL`:** o fallback para `window.location.origin` só funciona quando o frontend e o backend estão no mesmo domínio; em hospedagem separada, configurar no build.
 
 ---
 
-## 7. Próximos passos sugeridos (em ordem)
+## 10. Próximos passos sugeridos (em ordem)
 
-1. Revisar o diff da branch `integracao/estudio-ia` e autorizar push/PR.
-2. Resolver a injeção de `VITE_*` no build Docker do Render (ou configuração de runtime) e configurar Vercel/Cloudflare.
-3. Em ambiente com Docker/FFmpeg/Chromium e credenciais de staging: rodar `npm ci`, `npm test`, `npm run verify:build`, subir o servidor e validar login, fila, render MP4 real e biblioteca/Storage.
-4. Validar visualmente a interface em celular e computador, incluindo o editor e a prévia 3D.
-5. Só então planejar merge das PRs #3/#4, atualização da `main` e deploy autorizado.
+1. Revisar o diff da branch `integracao/estudio-ia` (commits `52eace7` e o deste status) e autorizar push/PR.
+2. Rodar `docker build` com as variáveis `VITE_*` e validar o Chromium do sistema; confirmar no Render após deploy autorizado.
+3. Em staging com credenciais reais: validar login Supabase, RLS, RPCs de fila, Storage, biblioteca e recuperação de jobs; depois repetir o E2E apontando para o Supabase real.
+4. Validar visualmente em celular e computador: editor de cenas, seletor de estilo, biblioteca sem duplicatas, prévia 3D/WebGL e download do MP4.
+5. Avaliar pendências de produto: exclusão de vídeo na nuvem, geração real de voz no pipeline e síntese de música/SFX (Sonic).
+6. Só então planejar merge das PRs #3/#4, atualização da `main` e deploy autorizado.
