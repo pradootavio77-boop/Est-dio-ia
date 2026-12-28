@@ -161,3 +161,10 @@ Snapshot do estado encontrado antes das implementações da seção 14.
 - `☑` O falso negativo observado em uma consulta auxiliar veio da expressão de diagnóstico usada (não da ausência das funções); a consulta posterior por `pg_proc` e privilégios confirmou as funções e permissões corretas. Uma consulta auxiliar com `oid` não qualificado também falhou sem alterar dados.
 - `◐` A conexão SQL/Storage do projeto foi validada pelo painel, mas não há endpoint de backend publicado nem variáveis secretas disponíveis nesta sessão para exercitar o servidor real sem expor credenciais.
 - `◐` Persistem pendentes o smoke test operacional com usuário autenticado, upload/download de um MP4 real, recuperação da fila após reinício e listagem remota da biblioteca. Não foram inseridos dados de teste nem arquivos em produção.
+
+## 19. Auditoria local dos 12 agentes (2026-12-28)
+- `☑` O pipeline local foi executado com roteiro de teste, sem provedor externo, e concluiu os 12 agentes em 12 etapas: Atlas, Script, Cinema, Avatar, Mundo, Vision, Voice, Sonic, Motion, Editor, Legenda e Guardião.
+- `☑` Corrigido o descarte dos timers de timeout do orquestrador em `agents/orchestrator.js`; uma execução concluída não mantém o processo Node aguardando até o timeout configurado.
+- `☑` Adicionado `tests/agents-orchestrator.test.js`, cobrindo execução local dos 12 agentes, saída do Sonic, montagem pronta para render e encerramento rápido do processo.
+- `☑` `npm test` passou com 16 testes; `npm run build`, `node --check` dos módulos de backend/agentes e `git diff --check` também passaram.
+- `◐` Sonic continua limitado ao planejamento de trilha/cues SFX; síntese ou mixagem de arquivos de áudio ainda requer uma decisão de arquitetura e um motor local/externo autorizado.
