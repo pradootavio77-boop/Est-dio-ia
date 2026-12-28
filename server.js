@@ -10,6 +10,7 @@ import { EdgeTTS } from 'node-edge-tts';
 import { createRenderPersistence } from './server/renderPersistence.js';
 import { prepararOpcoesRender, resolverMidiasParaRender } from './server/mediaPolicy.js';
 import { removerMidiaTemporaria } from './server/tempMedia.js';
+import { detectarAmbienteRender } from './server/runtimeDiagnostics.js';
 import {
   renderVideo,
   enfileirarRender,
@@ -333,6 +334,8 @@ function descriptografar(registro) {
 }
 
 // STATUS DO SERVIDOR
+const AMBIENTE_RENDER = detectarAmbienteRender();
+
 app.get('/api/status', (req, res) => {
   const ollama = obterConfigOllama();
   res.json({
@@ -351,7 +354,8 @@ app.get('/api/status', (req, res) => {
     ollamaConfigurado: ollama.configurado,
     ollamaModeloPadrao: ollama.configurado ? ollama.modeloPadrao : null,
     totalAgentes: listarAgentesPublico().length,
-    filaRender: obterStatusFila()
+    filaRender: obterStatusFila(),
+    runtime: AMBIENTE_RENDER
   });
 });
 

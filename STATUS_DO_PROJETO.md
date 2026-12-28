@@ -266,3 +266,70 @@ Sondagens HTTP somente leitura e sem login: páginas/assets públicos da Vercel,
 ### Conclusão desta auditoria
 
 A integração real **não está aprovada**: o deploy público atual valida apenas a `main` v2.0.0. A branch `integracao/estudio-ia` tem validação local forte (42 testes, incluindo HTTP com Ollama falso, + E2E real com Supabase simulado + render MP4 real), mas, para auditoria real das entregas novas, primeiro é necessário autorizar publicação da branch (ou indicar ambiente de staging) e combinar como serão feitos os testes autenticados e de escrita.
+
+---
+
+## 12. Preparação do ambiente de testes (staging) — 2026-12-28
+
+Detalhamento completo em [`docs/AMBIENTE_TESTES_STAGING.md`](docs/AMBIENTE_TESTES_STAGING.md). Nenhum merge, alteração na `main`, alteração em produção (`Opradodigital`), SQL ou publicação de Worker foi executado.
+
+### 1. O que foi concluído
+- Branch `integracao/estudio-ia` confirmada já publicada em `origin/integracao/estudio-ia` (commit anterior `1158ba3`, 18 commits à frente de `origin/main` `7d52e49`).
+- Diagnóstico completo somente leitura de GitHub checks/PRs, Vercel, Render, Supabase e Cloudflare Worker `pradodigital`.
+- Causa raiz da falha da Cloudflare na PR #4 identificada: **todas** as branches fora de `main` falham no Workers Builds (inclusive PR #5, que alterou apenas `render.yaml`); e o Worker ativo em `main` foi compilado sem `VITE_SUPABASE_URL`/`VITE_SUPABASE_PUBLIC` (bundle truncado com `Error("Configurações do Supabase não encontradas.")`).
+- Causa raiz dos bloqueios da Vercel identificada: **23 projetos duplicados** (`sites-pradoz`) conectados ao mesmo repositório estouram o limite diário (`Deployment rate limited`), e na `integracao/estudio-ia` (`1158ba3`) os 23 falham com `Deployment has failed`.
+- Criado [`render.staging.yaml`](render.staging.yaml) separado (`estudio-ia-staging`, branch `integracao/estudio-ia`, sem segredos de produção), mantendo `render.yaml` (`Opradodigital`, `main`) intacto.
+- Adicionado diagnóstico seguro de runtime em `GET /api/status` (`runtime: { node, ffmpegDisponivel, chromiumDisponivel, chromiumConfigurado }`, cacheado no startup e sem caminhos/segredos) com testes unitários e validação HTTP.
+- Criado [`docs/AMBIENTE_TESTES_STAGING.md`](docs/AMBIENTE_TESTES_STAGING.md) com o passo a passo para Draft PR, Vercel Preview, Render staging, Supabase staging e Cloudflare.
+
+### 2. Arquivos alterados nesta etapa
+- `server/runtimeDiagnostics.js` (novo)
+- `server.js` (inclui `runtime` em `GET /api/status`)
+- `tests/runtime-diagnostics.test.js` (novo)
+- `tests/backend-http.test.js` (valida campos booleanos/string de `runtime`)
+- `render.staging.yaml` (novo — Blueprint separado de staging)
+- `docs/AMBIENTE_TESTES_STAGING.md` (novo)
+- `STATUS_DO_PROJETO.md` (esta seção)
+
+### 3. Commits criados
+- Commit local desta etapa sobre `1158ba3` (registrado no `git log` após este update; **não enviado** por push ainda porque `gh`/push exige autenticação/autorização).
+
+### 4. Testes realizados
+- `npm test`: **44 testes — 43 aprovados, 1 ignorado (E2E opt-in), 0 falhas** (~12,4 s).
+- `npm run verify:build`: aprovado (`index-Bd2tJF1t.js`, 2.073.478 bytes).
+- `npm install --dry-run` (sem `--legacy-peer-deps`): `up to date` (sem conflito de peer deps).
+- `node --check` em `server.js`, `server/runtimeDiagnostics.js`, `tests/runtime-diagnostics.test.js`, `tests/backend-http.test.js` e `git diff --check`: OK.
+- Sondagens externas somente leitura:
+  - `GET https://opradodigital.onrender.com/api/status` → 200 (`versao: "2.0.0"`, `supabaseConfigurado: true`, `cofreConfigurado: true`, `corsRestrito: false`, `authVozRenderAtiva: true`, após cold start ~38 s).
+  - `GET https://est-dio-ia-green.vercel.app/` → 200 (bundle antigo `index-EOYy7aOn.js`, 1.494.387 bytes, com `supabase.co` e `opradodigital.onrender.com`).
+  - `GET https://pradodigital.prado-otavio77.workers.dev/` → 200 (`index-CiFlyT6z.js`, 229.263 bytes, termina com `Error("Configurações do Supabase não encontradas.")`; `/api/status` devolve HTML da SPA).
+
+### 5. URLs dos ambientes
+- Repositório / Draft PR: `https://github.com/pradootavio77-boop/Est-dio-ia/compare/main...integracao/estudio-ia?expand=1`
+- Render produção (`Opradodigital`, `main` 2.0.0): `https://opradodigital.onrender.com`
+- Vercel produção (`est-dio-ia`, bundle antigo): `https://est-dio-ia-green.vercel.app`
+- Cloudflare Worker ativo (quebrado, sem `VITE_*` e sem proxy de API): `https://pradodigital.prado-otavio77.workers.dev`
+- Render staging (`estudio-ia-staging`): **pendente de criação no painel Render** usando `render.staging.yaml`.
+- Vercel Preview `integracao/estudio-ia`: **pendente** (23/23 falharam em `1158ba3`).
+
+### 6. Problemas encontrados
+1. **23 projetos Vercel duplicados** vinculados ao mesmo repositório (`sites-pradoz`), causando `Deployment rate limited` em `main` e PR #3.
+2. **Vercel Preview `integracao/estudio-ia` (`1158ba3`)**: 23/23 `Deployment has failed` (log exige Vercel CLI autenticada: `npx vercel inspect dpl_7BEqcoVLDTJJAPWJM3SwmjfXSRgK --logs`; hipótese principal: `VITE_SUPABASE_URL`/`VITE_SUPABASE_PUBLIC` ausentes no ambiente Preview).
+3. **Cloudflare Worker `pradodigital`**: ativo, mas quebrado (sem `VITE_*` e sem proxy de API); falha em **todas** as branches fora da `main`, incluindo PR #4 (Build `29806037-d045-48d7-a35e-03d350e292ec`) e `integracao/estudio-ia` (Build `7be5db17-d412-474d-9f5f-5a296760f8e4`).
+4. **Supabase Preview desativado** (`odjgaosbuuykqnsveiup`): sem branch de preview associada; não há projeto de staging confirmado.
+5. **Render produção**: ainda na `main` v2.0.0, com `corsRestrito: false` e cold start alto (~38 s).
+6. **Ambiente local**: `docker`, `chromium`, `vercel`, `wrangler` e `render` CLI não estão instalados; `gh` não está autenticado.
+
+### 7. Tarefas bloqueadas (exigem login/painel externo ou autorização)
+- Abrir a PR Draft via CLI (`gh auth status` = não logado, sem `GH_TOKEN`).
+- Push do novo commit local (requer confirmação do usuário e autenticação Git/GitHub).
+- Inspecionar logs privados da Vercel (`dpl_7BEqcoVLDTJJAPWJM3SwmjfXSRgK`) e da Cloudflare (build `29806037-...`), e limpar os projetos duplicados na Vercel.
+- Criar o serviço `estudio-ia-staging` no Render e o projeto gratuito de staging no Supabase (sem usar segredos de produção nem ativar planos pagos).
+- Testar login real, RLS, Storage e render MP4 real em staging (e `docker build`, pois Docker não está instalado aqui).
+
+### 8. Próxima etapa recomendada
+1. Abrir a PR em modo **Draft** pelo link acima (sem fazer merge).
+2. Limpar os projetos duplicados na Vercel (manter 1 principal) e configurar `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLIC` e `VITE_VOICE_API_URL` para **Preview**.
+3. Criar um projeto gratuito separado no Supabase (`estudio-ia-staging`) e o serviço `estudio-ia-staging` no Render usando [`render.staging.yaml`](render.staging.yaml).
+4. Conferir `GET https://<staging>.onrender.com/api/status` (`versao: "2.1.0"`, `runtime.ffmpegDisponivel: true`, `runtime.chromiumDisponivel: true`, `corsRestrito: true`).
+5. Executar em staging o roteiro real: 12 agentes, roteiro, editor, biblioteca, voz, render MP4 e isolamento entre duas contas de teste.

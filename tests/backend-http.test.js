@@ -69,6 +69,10 @@ test('backend inicia, expõe status, 12 agentes e respostas JSON protegidas', as
   assert.equal(statusJson.corsRestrito, true);
   assert.equal(statusJson.totalAgentes, 12);
   assert.equal(statusJson.filaRender.concorrencia, 1);
+  assert.equal(typeof statusJson.runtime?.node, 'string');
+  assert.equal(typeof statusJson.runtime?.ffmpegDisponivel, 'boolean');
+  assert.equal(typeof statusJson.runtime?.chromiumDisponivel, 'boolean');
+  assert.equal(typeof statusJson.runtime?.chromiumConfigurado, 'boolean');
 
   const agentes = await fetch(`${base}/api/agentes`);
   assert.equal(agentes.status, 200);
