@@ -333,3 +333,47 @@ Detalhamento completo em [`docs/AMBIENTE_TESTES_STAGING.md`](docs/AMBIENTE_TESTE
 3. Criar um projeto gratuito separado no Supabase (`estudio-ia-staging`) e o serviço `estudio-ia-staging` no Render usando [`render.staging.yaml`](render.staging.yaml).
 4. Conferir `GET https://<staging>.onrender.com/api/status` (`versao: "2.1.0"`, `runtime.ffmpegDisponivel: true`, `runtime.chromiumDisponivel: true`, `corsRestrito: true`).
 5. Executar em staging o roteiro real: 12 agentes, roteiro, editor, biblioteca, voz, render MP4 e isolamento entre duas contas de teste.
+
+---
+
+## 13. Preparação para revisão e inventário de staging — 2026-12-28
+
+Nenhum push, merge, alteração na `main`, exclusão na Vercel, SQL em produção, publicação de Worker ou criação de serviço pago foi realizado.
+
+### Concluído
+- **GitHub:** confirmado que `033ee4d` está **somente local** (`origin/integracao/estudio-ia` segue em `1158ba3`, 18 commits à frente de `origin/main` `7d52e49`; com `033ee4d` são 19 commits pendentes). Revisão completa da Draft PR preparada em [`docs/DRAFT_PR_REVIEW.md`](docs/DRAFT_PR_REVIEW.md).
+- **Vercel:** inventário completo dos **23 projetos** (`projectId`, status em `main`, PR #3, PR #4 e `1158ba3`, e `dpl_*`) registrado em [`docs/AMBIENTE_TESTES_STAGING.md`](docs/AMBIENTE_TESTES_STAGING.md). Sondagem pública confirmou que `est-dio-ia-green.vercel.app` (`index-EOYy7aOn.js`, 1.494.387 bytes) é o único frontend antigo funcional localizado; `est-dio-ia.vercel.app`, `est-dio-ia-g6rh` e `est-dio-ia-tize` servem legado `index-63OgcZeK.js` (498.963 bytes); `opradodigital.vercel.app` e `zika10.vercel.app` servem bundle quebrado `index-Bab2JBWj.js`; `geradordeanimacao` e `gervideoanimacao` servem bundle quebrado `index-CiFlyT6z.js`.
+- **Cloudflare:** confirmado que **todas as 7 branches/PRs fora de `main`** (PR #1, #2, #3, #4, #5, `audit-pr4` e `integracao/estudio-ia`) falham no Workers Builds — inclusive PR #5, que alterou apenas `render.yaml`. Documentada a causa de ausência de `VITE_*` (**Build Variables** vs **Runtime Variables**) e preparado o template **inativo** [`wrangler.example.jsonc`](wrangler.example.jsonc).
+- **Supabase:** documentado em [`docs/AMBIENTE_TESTES_STAGING.md`](docs/AMBIENTE_TESTES_STAGING.md) o caminho gratuito (novo projeto `estudio-ia-staging` em vez de Branching pago) e o isolamento completo (6 tabelas com RLS, 2 RPCs restritas a `service_role` e bucket privado `videos-finais`).
+- **Render:** [`render.staging.yaml`](render.staging.yaml) refinado (`dockerfilePath: ./Dockerfile` e opcionais comentados) e **validado automaticamente**: 16 chaves obrigatórias presentes, 7 `sync: false`, 3 `ARG` alinhados com `Dockerfile`, isolado de `Opradodigital`/`main` (`render.yaml` intacto).
+
+### Arquivos modificados nesta etapa
+- `render.staging.yaml` (inclui `dockerfilePath: ./Dockerfile` e opcionais comentados)
+- `wrangler.example.jsonc` (novo — template **inativo**, ignorado pelo Wrangler)
+- `docs/DRAFT_PR_REVIEW.md` (novo — texto, checklist e link da Draft PR)
+- `docs/AMBIENTE_TESTES_STAGING.md` (atualizado com inventário dos 23 projetos Vercel, sondagens, Cloudflare, Supabase e Render)
+- `STATUS_DO_PROJETO.md` (esta seção)
+
+### Commits
+- Commit local `033ee4d` (etapa anterior) — somente local.
+- Commit local desta etapa sobre `033ee4d` — somente local (sem push).
+
+### Testes executados e resultados
+- Validação de `render.staging.yaml`: OK (16 keys obrigatórias, 7 `sync: false`, isolado de `Opradodigital`/`main`, `ARG`s alinhados com `Dockerfile`).
+- `npm test`: **44 testes — 43 aprovados, 1 ignorado (`E2E real` opt-in, `# SKIP`), 0 falhas** (~14,9 s).
+- `npm run verify:build`: aprovado (`index-Bd2tJF1t.js`, 2.073.478 bytes).
+- `node --check` (10 arquivos: `server.js`, `render-service.js`, `server/runtimeDiagnostics.js`, `server/mediaPolicy.js`, `server/renderPersistence.js`, `server/tempMedia.js`, `server/aiProviders.js`, `agents/orchestrator.js`, `agents/registry.js`, `agents/subtitles.js`): **10/10 OK**.
+- `git diff --check`: OK.
+
+### Bloqueado (exige acesso externo ou autorização)
+- `git push` da branch `integracao/estudio-ia` e abertura da Draft PR (`gh` não autenticado; push exige autorização).
+- Ver logs privados de build na Vercel (`npx vercel inspect dpl_7BEqcoVLDTJJAPWJM3SwmjfXSRgK --logs`) e na Cloudflare (Build `29806037-d045-48d7-a35e-03d350e292ec`).
+- Desconectar/remover projetos duplicados na Vercel e configurar variáveis `VITE_*` de **Preview**.
+- Corrigir **Build Variables** / preview command (ou desativar Workers Builds) no Cloudflare Worker `pradodigital`.
+- Criar o projeto gratuito `estudio-ia-staging` no Supabase e o serviço gratuito `estudio-ia-staging` no Render.
+
+### Próxima ação necessária (autorizações exatas)
+1. Autorizar `git push` da branch `integracao/estudio-ia` (incluindo `033ee4d` e o commit desta etapa) e abrir a **Draft PR** (sem merge).
+2. Confirmar no painel Vercel qual projeto é dono de `est-dio-ia-green.vercel.app` e autorizar manter apenas 1 projeto (desconectando/removendo os 22 duplicados) + configurar `VITE_*` para **Preview**.
+3. Autorizar criar o projeto gratuito `estudio-ia-staging` no Supabase (para rodar `schema.sql` **somente lá**) e o serviço gratuito `estudio-ia-staging` no Render.
+4. Decidir se o Worker Cloudflare `pradodigital` deve ser corrigido (Build Variables + `wrangler.jsonc`) ou apenas desconectado do repositório.

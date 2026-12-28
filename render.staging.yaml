@@ -20,6 +20,7 @@ services:
     name: estudio-ia-staging
     branch: integracao/estudio-ia
     runtime: docker
+    dockerfilePath: ./Dockerfile
     plan: free
     region: ohio
     healthCheckPath: /api/status
@@ -64,3 +65,16 @@ services:
         sync: false
       - key: OLLAMA_DEFAULT_MODEL
         sync: false
+      # === OPCIONAIS (defaults já existem no código) ===
+      # - key: OLLAMA_API_KEY
+      #   sync: false
+      # - key: MAX_AGENT_AI_CALLS
+      #   value: "8"
+      # - key: AGENT_TIMEOUT_MS
+      #   value: "90000"
+      # - key: AGENT_MAX_RETRIES
+      #   value: "2"
+      # - key: OUTPUT_DIR
+      #   value: "./out"
+      # - key: RENDER_WORKER_ID
+      #   value: "staging-worker-1"

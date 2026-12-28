@@ -1,0 +1,21 @@
+// TEMPLATE INATIVO (NÃO É LIDO PELO CLOUDFLARE / WRANGLER).
+// Use como referência apenas DEPOIS de autorizar a correção do Worker "pradodigital".
+// Ao ativar, renomear uma cópia para "wrangler.jsonc" na raiz do projeto
+// e configurar as BUILD VARIABLES (não apenas Runtime Variables) no painel da Cloudflare:
+//   - VITE_SUPABASE_URL
+//   - VITE_SUPABASE_PUBLIC
+//   - VITE_VOICE_API_URL
+//
+// ATENÇÃO:
+// - Nunca coloque SUPABASE_SERVICE_ROLE_KEY, AI_ENCRYPTION ou chaves privadas aqui.
+// - Este template serve SOMENTE assets estáticos (./dist) com fallback SPA.
+// - As chamadas /api/* vão diretamente para o backend no Render (VITE_VOICE_API_URL).
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "pradodigital",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}
