@@ -9,6 +9,7 @@ import AIConnections from './AIConnections.jsx';
 import AgentsPanel from './AgentsPanel.jsx';
 import { supabase } from './supabase.js';
 import { generateStory } from './storyEngine.js';
+import { FORMATOS_VIDEO, TIPOS_VIDEO, resolverFormatoVideo } from './videoTemplates.js';
 import {
   listarVideos,
   salvarVideo,
@@ -112,6 +113,8 @@ export default function App({ userId } = {}) {
   const [roteiroProprio, setRoteiroProprio] = useState('');
   const [genero, setGenero] = useState('Aventura');
   const [estiloVisual, setEstiloVisual] = useState('2D animado');
+  const [videoType, setVideoType] = useState('animacao_2d');
+  const [aspectRatio, setAspectRatio] = useState('16:9');
   const [quantidadeCenas, setQuantidadeCenas] = useState(5);
   const [provedorIA, setProvedorIA] = useState('gemini');
   const [fundo, setFundo] = useState('#0a0a0a');
@@ -811,6 +814,8 @@ export default function App({ userId } = {}) {
         title: titulo,
         background: fundo,
         estiloVisual,
+        videoType,
+        aspectRatio,
         durationInSeconds: duracaoCalculada,
         characters: personagensDaHistoria,
         scenes: cenas,
@@ -1344,6 +1349,42 @@ export default function App({ userId } = {}) {
               style={inputStyle}
             />
 
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div>
+                <label>🎬 Tipo / Motor do vídeo</label>
+                <select
+                  value={videoType}
+                  onChange={e => {
+                    const novo = e.target.value;
+                    setVideoType(novo);
+                    const def = TIPOS_VIDEO[novo];
+                    if (def?.formatoPadrao) setAspectRatio(def.formatoPadrao);
+                  }}
+                  style={inputStyle}
+                >
+                  {Object.values(TIPOS_VIDEO).map(t => (
+                    <option key={t.id} value={t.id}>
+                      {t.label}{t.requerIAExterna ? ' (requer mídia externa)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label>📐 Formato da tela</label>
+                <select
+                  value={aspectRatio}
+                  onChange={e => setAspectRatio(e.target.value)}
+                  style={inputStyle}
+                >
+                  {Object.values(FORMATOS_VIDEO).map(f => (
+                    <option key={f.id} value={f.id}>
+                      {f.label} — {f.width}×{f.height}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
             <label>🤖 Escolha a inteligência artificial</label>
             <select
               value={provedorIA}
@@ -1651,18 +1692,27 @@ export default function App({ userId } = {}) {
             </div>
           ) : (
             <>
-              <div className="ms-card" style={{ padding: 10, background: '#000' }}>
-                <Player
-                  component={VideoComposition}
-                  inputProps={propsPrevia}
-                  durationInFrames={duracaoPreviaFrames}
-                  compositionWidth={1920}
-                  compositionHeight={1080}
-                  fps={FPS}
-                  controls
-                  style={{ width: '100%', maxWidth: '100%', borderRadius: 8 }}
-                />
-              </div>
+              {(() => {
+                const fmtPrevia = resolverFormatoVideo(aspectRatio);
+                return (
+                  <div className="ms-card" style={{ padding: 10, background: '#000', display: 'flex', justifyContent: 'center' }}>
+                    <Player
+                      component={VideoComposition}
+                      inputProps={{ ...propsPrevia, videoType, aspectRatio }}
+                      durationInFrames={duracaoPreviaFrames}
+                      compositionWidth={fmtPrevia.width}
+                      compositionHeight={fmtPrevia.height}
+                      fps={FPS}
+                      controls
+                      style={{
+                        width: '100%',
+                        maxWidth: aspectRatio === '9:16' ? 400 : aspectRatio === '1:1' ? 660 : '100%',
+                        borderRadius: 8
+                      }}
+                    />
+                  </div>
+                );
+              })()}
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>
                 <button className="ms-btn ms-btn-primary" disabled={gerando || gerandoAudio} onClick={gerarVideo}>
                   {gerando ? 'Exportando...' : 'Exportar MP4 1080p'}

@@ -27,7 +27,9 @@ import {
   obterConfigOllama,
   testarConexaoProvedor,
   listarModelosOpenRouter,
-  executarTextoComProvedor
+  PROVEDORES_GRATUITOS_ORDEM,
+  executarTextoComProvedor,
+  executarTextoComFallback
 } from './server/aiProviders.js';
 import { listarAgentesPublico } from './agents/registry.js';
 import {
@@ -37,6 +39,8 @@ import {
 } from './agents/orchestrator.js';
 import { gerarLegendasDasCenas } from './agents/subtitles.js';
 import { listarProvedoresSonic, gerarPacoteSonic } from './server/sonicService.js';
+import { gerarNarracaoComFallback } from './server/ttsService.js';
+import { criarControladorCotaDiaria, estimarCapacidadeDiaria } from './server/queuePolicy.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -781,8 +785,40 @@ app.post(
         });
       }
 
-      // BUSCAR A CHAVE DO CLIENTE LOGADO (OU AUTORIZAR OLLAMA DO SERVIDOR)
-      const chave = await resolverChaveProvedor(req.usuarioId, provedor);
+      // Coletar chaves gratuitas/BYOK do cliente + Ollama se configurado (sem expor chaves)
+      const ehProvedorGratuito = PROVEDORES_GRATUITOS_ORDEM.includes(provedor);
+      const chavesPorProvedor = {};
+      const modelosPorProvedor = {};
+      let chave = '';
+
+      if (ehProvedorGratuito) {
+        const ordemColeta = [provedor, ...PROVEDORES_GRATUITOS_ORDEM.filter(id => id !== provedor)];
+        for (const id of ordemColeta) {
+          if (id === 'ollama') {
+            if (obterConfigOllama().configurado) {
+              modelosPorProvedor.ollama = id === provedor && modelo ? modelo : '';
+            }
+            continue;
+          }
+          try {
+            const k = await resolverChaveProvedor(req.usuarioId, id);
+            if (k) {
+              chavesPorProvedor[id] = k;
+              if (id === provedor && modelo) modelosPorProvedor[id] = modelo;
+            }
+          } catch {
+            // Provedor sem chave ou indisponível para este usuário é ignorado no fallback
+          }
+        }
+        const temOllama = obterConfigOllama().configurado;
+        if (!Object.keys(chavesPorProvedor).length && !temOllama) {
+          const erroSemChave = new Error('Nenhum provedor de IA gratuito configurado (cadastre uma chave Gemini, Groq, OpenRouter ou configure Ollama).');
+          erroSemChave.status = 400;
+          throw erroSemChave;
+        }
+      } else {
+        chave = await resolverChaveProvedor(req.usuarioId, provedor);
+      }
 
       const quantidade = Math.min(
         20,
@@ -859,13 +895,33 @@ correr ou comemorar.
 background deve ser uma cor hexadecimal.
 `;
 
-      const resultadoIA = await executarTextoComProvedor({
-        provedor,
-        apiKey: chave,
-        modelo,
-        instrucao,
-        formatoJson: true
-      });
+      const resultadoIA = ehProvedorGratuito
+        ? await executarTextoComFallback({
+            provedorPreferido: provedor,
+            chavesPorProvedor,
+            modelosPorProvedor,
+            permitirPagos: false,
+            instrucao,
+            formatoJson: true
+          })
+        : await executarTextoComProvedor({
+            provedor,
+            apiKey: chave,
+            modelo,
+            instrucao,
+            formatoJson: true
+          });
+
+      const provedorUsado = resultadoIA.provedor || provedor;
+      const infoProvedorUsado = obterProvedor(provedorUsado) || infoProvedor;
+      const tentativasSanitizadas = Array.isArray(resultadoIA.tentativas)
+        ? resultadoIA.tentativas.map(t => ({
+            provedor: t.provedor,
+            modelo: t.modelo || null,
+            status: t.status || null,
+            erro: String(t.erro || '').slice(0, 200)
+          }))
+        : [];
 
       const textoGerado = resultadoIA.texto;
 
@@ -912,10 +968,13 @@ background deve ser uma cor hexadecimal.
 
       return res.json({
         sucesso: true,
-        mensagem:
-          `Roteiro organizado pelo ${infoProvedor.nome}!`,
-        provedorUtilizado: provedor,
+        mensagem: resultadoIA.fallbackUsado
+          ? `Roteiro organizado pelo ${infoProvedorUsado.nome} (fallback automático).`
+          : `Roteiro organizado pelo ${infoProvedorUsado.nome}!`,
+        provedorUtilizado: provedorUsado,
         modeloUtilizado: resultadoIA.modelo,
+        fallbackUsado: Boolean(resultadoIA.fallbackUsado),
+        tentativas: tentativasSanitizadas,
         uso: resultadoIA.uso,
         title: String(historia.title || 'Minha história'),
         scenes: cenas
@@ -928,7 +987,15 @@ background deve ser uma cor hexadecimal.
         sucesso: false,
         mensagem:
           erro.message ||
-          'Não foi possível organizar o roteiro.'
+          'Não foi possível organizar o roteiro.',
+        ...(Array.isArray(erro.tentativas) ? {
+          tentativas: erro.tentativas.map(t => ({
+            provedor: t.provedor,
+            modelo: t.modelo || null,
+            status: t.status || null,
+            erro: String(t.erro || '').slice(0, 200)
+          }))
+        } : {})
       });
     }
   }
@@ -982,22 +1049,20 @@ app.get('/api/personagens', (req, res) => {
 
 // GERAÇÃO DE VOZ
 app.post('/api/voz', exigirUsuarioMidia, async (req, res) => {
-  let nomeArquivo = '';
+  let nomeArquivoUpload = '';
+  let nomeArquivoGerado = '';
   try {
-    const { texto, voz } = req.body || {};
+    const { texto = '', voz, audioUsuarioBase64 = '', audioUsuarioFormato = 'wav' } = req.body || {};
+    const temUploadUsuario = typeof audioUsuarioBase64 === 'string' && audioUsuarioBase64.trim().length > 0;
 
-    if (
-      !texto ||
-      typeof texto !== 'string' ||
-      !texto.trim()
-    ) {
+    if ((!texto || typeof texto !== 'string' || !texto.trim()) && !temUploadUsuario) {
       return res.status(400).json({
         sucesso: false,
         mensagem: 'Digite um texto para gerar a voz.'
       });
     }
 
-    if (texto.length > 1000) {
+    if (typeof texto === 'string' && texto.length > 1000) {
       return res.status(400).json({
         sucesso: false,
         mensagem: 'O texto deve ter até 1000 caracteres por trecho.'
@@ -1015,40 +1080,78 @@ app.post('/api/voz', exigirUsuarioMidia, async (req, res) => {
 
     await fs.mkdir(OUTPUT_DIR, { recursive: true });
 
-    nomeArquivo =
-      `voz-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp3`;
+    const fileBase = `voz-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    let audioUsuarioPath = '';
 
-    const caminhoArquivo = path.join(
-      OUTPUT_DIR,
-      nomeArquivo
-    );
-    temporaryMediaOwners.set(nomeArquivo, req.usuarioId);
+    if (temUploadUsuario) {
+      const extPermitidas = ['wav', 'mp3'];
+      const ext = extPermitidas.includes(String(audioUsuarioFormato).toLowerCase())
+        ? String(audioUsuarioFormato).toLowerCase()
+        : 'wav';
+      const base64Limpo = audioUsuarioBase64.replace(/^data:audio\/[a-z0-9.+-]+;base64,/i, '').trim();
+      const bufferAudio = Buffer.from(base64Limpo, 'base64');
+      if (!bufferAudio.length || bufferAudio.length > 5 * 1024 * 1024) {
+        return res.status(400).json({
+          sucesso: false,
+          mensagem: 'Áudio enviado inválido ou acima de 5 MB.'
+        });
+      }
+      nomeArquivoUpload = `${fileBase}-upload.${ext}`;
+      audioUsuarioPath = path.join(OUTPUT_DIR, nomeArquivoUpload);
+      await fs.writeFile(audioUsuarioPath, bufferAudio);
+      temporaryMediaOwners.set(nomeArquivoUpload, req.usuarioId);
+    }
 
-    const tts = new EdgeTTS({
+    const resultado = await gerarNarracaoComFallback({
+      texto: String(texto || '').trim(),
+      outputDir: OUTPUT_DIR,
+      fileBase,
       voice: vozEscolhida,
       lang: 'pt-BR',
-      outputFormat: 'audio-24khz-48kbitrate-mono-mp3',
-      timeout: 60000
+      audioUsuarioPath
     });
 
-    await tts.ttsPromise(
-      texto.trim(),
-      caminhoArquivo
-    );
+    if (!resultado.ok || !resultado.outputPath) {
+      if (nomeArquivoUpload) {
+        await removerMidiaTemporaria({ outputDir: OUTPUT_DIR, temporaryMediaOwners, nomeArquivo: nomeArquivoUpload });
+      }
+      await removerMidiaTemporaria({ outputDir: OUTPUT_DIR, temporaryMediaOwners, nomeArquivo: `${fileBase}.mp3` });
+      await removerMidiaTemporaria({ outputDir: OUTPUT_DIR, temporaryMediaOwners, nomeArquivo: `${fileBase}-piper.wav` });
+      return res.status(503).json({
+        sucesso: false,
+        provedor: null,
+        fallbackUsado: true,
+        tentativas: resultado.tentativas || [],
+        mensagem: resultado.aviso || 'Narração indisponível no momento.'
+      });
+    }
+
+    nomeArquivoGerado = path.basename(resultado.outputPath);
+    temporaryMediaOwners.set(nomeArquivoGerado, req.usuarioId);
+    if (nomeArquivoUpload && nomeArquivoUpload !== nomeArquivoGerado) {
+      await removerMidiaTemporaria({ outputDir: OUTPUT_DIR, temporaryMediaOwners, nomeArquivo: nomeArquivoUpload });
+    }
 
     return res.json({
       sucesso: true,
-      mensagem: 'Áudio gerado!',
+      mensagem: resultado.fallbackUsado
+        ? `Áudio gerado via fallback (${resultado.provedor}).`
+        : 'Áudio gerado!',
+      provedor: resultado.provedor,
+      fallbackUsado: Boolean(resultado.fallbackUsado),
+      tentativas: resultado.tentativas || [],
       voz: vozEscolhida,
-      audioUrl: `/videos/${nomeArquivo}`
+      formato: resultado.formato,
+      tamanhoBytes: resultado.tamanhoBytes,
+      audioUrl: `/videos/${nomeArquivoGerado}`
     });
 
   } catch (erro) {
-    if (nomeArquivo) {
+    for (const nome of [nomeArquivoUpload, nomeArquivoGerado].filter(Boolean)) {
       await removerMidiaTemporaria({
         outputDir: OUTPUT_DIR,
         temporaryMediaOwners,
-        nomeArquivo
+        nomeArquivo: nome
       });
     }
     console.error('Erro ao gerar voz:', erro);
@@ -1091,9 +1194,21 @@ app.post('/api/render', exigirUsuarioMidia, async (req, res) => {
 });
 
 // === FILA ASSÍNCRONA DE RENDERIZAÇÃO E MÉTRICAS ===
+const cotaRenderDiaria = criarControladorCotaDiaria({
+  limiteDiarioTotal: Number(process.env.RENDER_QUOTA_DAILY_TOTAL) || 60,
+  limiteDiario3D: Number(process.env.RENDER_QUOTA_DAILY_3D) || 12
+});
+
 app.post('/api/render/jobs', exigirUsuarioMidia, async (req, res) => {
   try {
     const opcoes = await prepararOpcoesRenderSeguras(req.body, req);
+    const checagemCota = cotaRenderDiaria.verificar({ userId: req.usuarioId || null, ...opcoes });
+    if (!checagemCota.permitido) {
+      return res.status(429).json({
+        sucesso: false,
+        mensagem: checagemCota.motivo
+      });
+    }
     const { job } = await enfileirarRender(
       opcoes,
       {
@@ -1103,6 +1218,7 @@ app.post('/api/render/jobs', exigirUsuarioMidia, async (req, res) => {
         onFinalize: finalizarRenderPersistente
       }
     );
+    cotaRenderDiaria.registrar({ userId: req.usuarioId || null, ...opcoes });
 
     return res.status(202).json({
       sucesso: true,
@@ -1172,7 +1288,8 @@ app.get('/api/render/jobs/:id', exigirUsuarioMidia, async (req, res) => {
 app.get('/api/render/metricas', (req, res) => {
   return res.json({
     sucesso: true,
-    ...obterStatusFila()
+    ...obterStatusFila(),
+    capacidadeEstimada: estimarCapacidadeDiaria({ workers: Number(process.env.RENDER_WORKERS) || 2 })
   });
 });
 

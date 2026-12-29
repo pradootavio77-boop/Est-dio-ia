@@ -507,3 +507,59 @@ export async function gerarPacoteSonic({
       'Arquivos reais WAV gerados localmente (cama musical instrumental procedural + SFX básicos). Não substitui música vocal/orquestral de estúdio.'
   };
 }
+
+/**
+ * Converte buffer WAV PCM 16-bit mono (22050 Hz) para WAV PCM 16-bit estéreo 44100 Hz
+ * com interpolação linear e abertura estéreo sutil, sem dependências externas.
+ */
+export function converterWavMonoParaEstereo44k(wavBuffer) {
+  if (!Buffer.isBuffer(wavBuffer) || wavBuffer.length < 44) {
+    throw new Error('Buffer WAV inválido para conversão 44,1 kHz estéreo.');
+  }
+  const origRate = wavBuffer.readUInt32LE(24) || SAMPLE_RATE;
+  const origChannels = wavBuffer.readUInt16LE(22) || 1;
+  const origDataSize = wavBuffer.readUInt32LE(40);
+  const bytesPerSample = 2;
+  const origFrames = Math.floor(Math.min(origDataSize, wavBuffer.length - 44) / (origChannels * bytesPerSample));
+
+  const targetRate = 44100;
+  const targetChannels = 2;
+  const targetFrames = Math.max(1, Math.round((origFrames / origRate) * targetRate));
+  const dataSize = targetFrames * targetChannels * bytesPerSample;
+  const out = Buffer.alloc(44 + dataSize);
+
+  out.write('RIFF', 0);
+  out.writeUInt32LE(36 + dataSize, 4);
+  out.write('WAVE', 8);
+  out.write('fmt ', 12);
+  out.writeUInt32LE(16, 16);
+  out.writeUInt16LE(1, 20);
+  out.writeUInt16LE(targetChannels, 22);
+  out.writeUInt32LE(targetRate, 24);
+  out.writeUInt32LE(targetRate * targetChannels * bytesPerSample, 28);
+  out.writeUInt16LE(targetChannels * bytesPerSample, 32);
+  out.writeUInt16LE(16, 34);
+  out.write('data', 36);
+  out.writeUInt32LE(dataSize, 40);
+
+  const lerAmostra = frameIdx => {
+    const clamped = Math.max(0, Math.min(origFrames - 1, frameIdx));
+    return wavBuffer.readInt16LE(44 + clamped * origChannels * bytesPerSample);
+  };
+
+  for (let i = 0; i < targetFrames; i += 1) {
+    const pos = (i * (origFrames - 1)) / Math.max(1, targetFrames - 1);
+    const idx0 = Math.floor(pos);
+    const frac = pos - idx0;
+    const s0 = lerAmostra(idx0);
+    const s1 = lerAmostra(idx0 + 1);
+    const left = Math.round(s0 + (s1 - s0) * frac);
+    // Micro-atraso de 12 amostras (~0,27 ms) no canal direito para sensação estéreo suave
+    const sR = i >= 12 ? out.readInt16LE(44 + (i - 12) * 4) : left;
+    const right = Math.max(-32768, Math.min(32767, Math.round(left * 0.72 + sR * 0.28)));
+    out.writeInt16LE(Math.max(-32768, Math.min(32767, left)), 44 + i * 4);
+    out.writeInt16LE(right, 44 + i * 4 + 2);
+  }
+
+  return out;
+}

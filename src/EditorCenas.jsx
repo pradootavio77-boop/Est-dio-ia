@@ -288,10 +288,27 @@ export default function EditorCenas({
                   value={cena.characterRenderMode || 'rig_2d'}
                   onChange={e => atualizarCena(indice, 'characterRenderMode', e.target.value)}
                 >
-                  <option value="rig_2d">2D Articulado (movimento real)</option>
+                  <option value="rig_2d">2D Articulado (rápido)</option>
+                  <option value="rig_3d">3D Real (Three.js/WebGL — ~3× mais lento em CPU)</option>
                   <option value="imagem_ia">Imagem IA / estática (retrato)</option>
                 </select>
               </div>
+            </div>
+
+            <div>
+              <label className="ms-label">Motor / estilo desta cena</label>
+              <select
+                className="ms-select"
+                value={cena.motor || ''}
+                onChange={e => atualizarCena(indice, 'motor', e.target.value)}
+              >
+                <option value="">Automático (seguir projeto)</option>
+                <option value="rig_2d">Animação 2D articulada</option>
+                <option value="rig_3d">Animação 3D real (WebGL)</option>
+                <option value="educativo">Educativo (capítulo + pontos)</option>
+                <option value="cinematografico">Cinematográfico (editorial)</option>
+                <option value="social_vertical">Vertical social (Shorts/Reels)</option>
+              </select>
             </div>
 
             <div className="ms-row-2">

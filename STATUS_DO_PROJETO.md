@@ -377,3 +377,279 @@ Nenhum push, merge, alteração na `main`, exclusão na Vercel, SQL em produçã
 2. Confirmar no painel Vercel qual projeto é dono de `est-dio-ia-green.vercel.app` e autorizar manter apenas 1 projeto (desconectando/removendo os 22 duplicados) + configurar `VITE_*` para **Preview**.
 3. Autorizar criar o projeto gratuito `estudio-ia-staging` no Supabase (para rodar `schema.sql` **somente lá**) e o serviço gratuito `estudio-ia-staging` no Render.
 4. Decidir se o Worker Cloudflare `pradodigital` deve ser corrigido (Build Variables + `wrangler.jsonc`) ou apenas desconectado do repositório.
+
+## 14. Validação ponta a ponta do MOTION STUDIO — 2026-12-28
+
+Validação executada na branch `motion-studio/evolucao` (base `627d706`, Draft PR #7), **sem merge, sem alteração na `main`, sem deploy, sem SQL em produção e sem consumo de créditos pagos**.
+
+### 1. Revisão do código e ancestralidade
+- Confirmado via `git merge-base --is-ancestor`: `origin/integracao/estudio-ia` (`ff78ac6`, Draft PR #6) e `origin/main` (`7d52e49`) **estão contidas** em `motion-studio/evolucao`.
+- Nenhum marcador de conflito (`<<<<<<<`, `=======`, `>>>>>>>`) encontrado no repositório.
+- `package.json` usa dependências fixas; `node --version` necessário é **Node 22+** (o `Dockerfile` usa `node:22-bookworm-slim`; em Node 18 o Vite 8/Rolldown falha em `node:util` `styleText`).
+
+### 2. Correção aplicada com segurança
+- **`render-service.js` (`executarComCancelamento`)**: removido `espera.unref?.()` do timer de espera de cancelamento. Quando a tarefa de render fica pendente sem outros handles ativos no Node 22, o `.unref()` fazia o event loop encerrar antes do timeout e derrubava `tests/render-cancel.test.js:52` com `cancelledByParent`. Após a correção, **`npm test` fechou com 0 falhas e 0 cancelamentos**.
+- *(Observação de ambiente local)*: instalado `@rolldown/binding-linux-x64-gnu` com `--no-save` e baixado o `chrome-headless-shell` do Remotion (`npx remotion browser ensure`) porque o `/usr/bin/chromium` gerenciado da VM bloqueava `http://localhost:3000` (`ERR_BLOCKED_BY_ADMINISTRATOR`). Nenhum arquivo de configuração do sistema ou `package.json`/`package-lock.json` foi alterado por isso.
+
+### 3. Resultado dos testes técnicos (Node v22.14.0)
+| Verificação | Resultado |
+|---|---|
+| `npm test` | **48 testes — 47 passando, 0 falhas, 0 cancelados, 1 skipped** (~2,8 s) |
+| `npm run verify:build` | **OK** (`index-D5tu0fBx.js`, 2.119.419 bytes, todos os marcadores presentes) |
+| `E2E_RENDER=1 node --test tests/render-e2e.test.js` (FFmpeg + Chrome Headless Shell) | **1/1 passando** em 18,0 s (auth, isolamento entre usuários A/B, fila, render MP4 real, Storage, biblioteca e `Range`) |
+| `server/sonicService.js` (`gerarPacoteSonic`) | **OK** — gerou trilha WAV procedural real + SFX por cena |
+
+### 4. Primeiro vídeo completo exportado (1080p)
+- **Arquivo:** `motion_studio_demo_1080p.mp4` (`4.569.612 bytes`, **15,0 s**, **450 frames**, **1920x1080**, **30 fps**, H.264 + AAC).
+- **Elenco:** **Lucas** (`2D`, cabelo cacheado castanho, rosto quadrado, óculos, mochila, roupa esportiva) e **Sofia** (`3D` no perfil/ficha, cabelo ruivo rabo de cavalo, rosto coração, fone, cachecol, roupa futurista — renderizada no MP4 pelo Rig 2D articulado).
+- **Cenas (3 cenas, 5 s cada):**
+  1. *Chegada ao Estúdio* (`andar`, câmera `tracking`, transição `fade`, props `predio`/`lampada`/`porta`, orador **Lucas**).
+  2. *A Ideia Brilhante* (`apontar`, câmera `zoom_in`, transição `fade`, props `mesa`/`computador`/`livro`/`microfone`, orador **Sofia**).
+  3. *Corrida para o Futuro* (`correr`, câmera `pan_direita`, transição `zoom`, props `montanhas`/`lua`/`portal`/`foguete`, orador **Lucas**).
+- **Áudio e legendas:** trilha WAV procedural + SFX reais do Sonic embutidos na faixa AAC (`ffprobe`/`volumedetect`: `mean_volume: -30.4 dB`, `max_volume: -16.3 dB`) + legendas queimadas sincronizadas.
+- **Narração PT-BR (EdgeTTS):** tentativa com `pt-BR-AntonioNeural` e `pt-BR-FranciscaNeural` retornou `Unexpected server response: 502` a partir desta VM; não foi substituída por simulação.
+
+### 5. Evidências visuais (comparação prévia x MP4 exportado)
+Extraídos 3 keyframes diretamente do `motion_studio_demo_1080p.mp4` e inspecionados visualmente:
+- **Cena 1 (`cena1_lucas_andar_fala.png`):** estética P&B fiel, Lucas e Sofia com pernas e braços articulados em passo de caminhada, **apenas Lucas com boca aberta** (lip-sync seletivo confirmado), Sofia sorrindo de boca fechada, props e legenda legíveis.
+- **Cena 2 (`cena2_sofia_apontar_fala.png`):** mesa, computador, livros e microfone renderizados; Sofia fala e gesticula. **Achado visual de QA:** como `expression: 'Surpreso'` é aplicada no nível da cena (`activeScene.expression`), Lucas também exibe boca oval aberta pela expressão de surpresa (não por lip-sync), o que pode lembrar visualmente fala simultânea.
+- **Cena 3 (`cena3_corrida_portal_foguete.png`):** montanhas, lua, portal e foguete; ambos correndo com inclinação de tronco e flexão de joelhos/cotovelos, Lucas falando e Sofia de boca fechada.
+
+### 6. O que continua pendente / limitações reais
+- **Exportação 3D no MP4 final:** a prévia 3D (`Character3DPreview.jsx`, Three.js/WebGL) é articulada no navegador, mas o MP4 1080p ainda renderiza todos os personagens pelo Rig 2D (`Character2DRig.jsx`). Exportação 3D direta/WebGL no MP4 e modelos `.glb` continuam como próxima evolução.
+- **Narração PT-BR (EdgeTTS) em ambiente externo:** validar em rede/container de staging onde o endpoint do EdgeTTS não retorne `502`.
+- **Diferenciação visual de expressão x lip-sync:** suavizar a boca da expressão `Surpreso` em personagens não-oradores (`Character2DRig.jsx`) para nunca confundir expressão com fala.
+- **Ambientes reais e responsividade em dispositivo físico:** login/RLS/Storage reais do Supabase, deploys de staging (Render/Vercel/Cloudflare) e teste visual em celular físico real continuam pendentes de autorização/acesso externo.
+- **Branch/PR:** a correção em `render-service.js` e este relatório estão aplicados localmente na working tree de `motion-studio/evolucao`; **nenhum push ou merge foi executado**.
+
+### 7. Próxima etapa recomendada
+1. Revisar e autorizar commit/push da correção em `render-service.js` e desta atualização de `STATUS_DO_PROJETO.md` na branch `motion-studio/evolucao` (Draft PR #7).
+2. Avaliar o ajuste opcional em `Character2DRig.jsx` para manter expressões de surpresa discretas quando `talking === false`.
+3. Subir ambiente gratuito de staging (Supabase + Render com `render.staging.yaml`) para validar login real, RLS, EdgeTTS PT-BR e teste visual em celular e computador reais antes de qualquer merge.
+
+## 15. Ajustes de animação, transição, visual P&B e estudo de exportação 3D — 2026-12-28
+
+Executado na branch `motion-studio/evolucao` (**sem merge, sem push, sem deploy e sem consumo de créditos pagos**).
+
+### 1. Correção de expressão x lip-sync (`src/Character2DRig.jsx`)
+- **Causa:** quando `talking === false`, `Surpreso` e `Assustado` desenhavam uma elipse escura aberta (`rx="5.5" ry="7"`), visualmente quase idêntica ao visema `redonda` de fala.
+- **Correção:**
+  - `Surpreso` (sem fala): boca **fechada** arqueada sutil (`M -6.5 19 Q 0 14.5 6.5 19`), preservando sobrancelhas erguidas e olhos arregalados.
+  - `Assustado` (sem fala): linha tensa **fechada** (`M -8 20 Q -4 17 0 20 Q 4 23 8 20`).
+  - Boca aberta e visemas continuam **exclusivos** do personagem orador (`talking && visema !== 'fechada'`).
+
+### 2. Eliminação dos quadros completamente pretos (`src/VideoComposition.jsx`)
+- **Causa:** o componente desenhava um overlay `#000` com `opacity: 1 - sceneOpacity` no `zIndex: 6`. Como `fadeIn` partia de `0` em `sceneFrame === 0` e `fadeOut` ia a `0` no fim de cada cena, **todo limite entre cenas gerava um blackout real**.
+- **Comprovação objetiva via `ffmpeg blackdetect=d=0.02:pic_th=0.90:pix_th=0.05`:**
+  - **Vídeo v1 (`motion_studio_demo_1080p.mp4`):** 4 trechos pretos (`0.00–0.17s`, `4.87–5.13s`, `9.90–10.13s`, `14.90–14.97s` — ~22 quadros pretos).
+  - **Vídeo v2 (`motion_studio_demo_v2_1080p.mp4`):** **`No black frames detected`** (**0 quadros pretos**).
+- **Correção:** substituído o fade-to-black por **cross-dissolve suave de 12 frames** que mantém fundo e props da cena anterior enquanto a nova cena entra (`sceneIndex > 0` e `transicao !== 'corte'`), além de entrada inicial suave (`0.88 → 1`) na cena 1.
+
+### 3. Melhorias visuais P&B (identidade MOTION STUDIO preservada)
+- **Iluminação volumétrica:** feixe cônico sutil de holofote no centro do palco e key light radial mais suave.
+- **Profundidade de palco:** linha de horizonte com piso sutilmente iluminado sob os personagens + **partículas atmosféricas determinísticas** flutuando no feixe de luz.
+- **Separação de orador:** `drop-shadow` de rim-light branco discreto no personagem que está falando (`ehOrador`) e sombra mais natural no ouvinte.
+- **Legenda e HUD cinematográficos:** barra de legenda translúcida (`backdrop-filter: blur(10px)`) com **badge em pílula branca do orador** (`LUCAS` / `SOFIA`), nome do movimento de câmera no topo direito e **barra fina de progresso global** na tarja widescreen superior.
+
+### 4. Investigação técnica: exportação de personagens 3D reais no MP4
+*(Nenhuma implementação atual foi substituída — o Rig 2D permanece ativo e estável.)*
+
+| Abordagem | Tecnologia | Limitações reais | Custo estimado |
+|---|---|---|---|
+| **A. Three.js dentro do Remotion (`@remotion/three` + React Three Fiber)** | Renderiza o mesmo rig de `Character3DPreview.jsx` quadro a quadro dentro da composição 1080p usando WebGL por software (**SwiftShader** / ANGLE) no Chromium headless. | Render ~3×–8× mais lento em CPU (sem GPU); consumo maior de RAM (1,5–3 GB); exige `--gl=angle`/`swiftshader` e validação de estabilidade no Docker. | **\$0 de API** (custo apenas de CPU/RAM do servidor de render; gratuito localmente ou em plano com RAM suficiente). |
+| **B. Pipeline externo com Blender headless** | Scripts Python (`bpy`) exportam `.glb` ou renderizam sequência PNG/EXR com Eevee/Cycles para compor via FFmpeg. | Instalação pesada no container (~1,2 GB+), curva de manutenção maior, integração complexa com cenas 2D/legendas. | **\$0 de licença** (alto custo de CPU/tempo no servidor). |
+| **C. APIs/serviços GPU em nuvem (ex.: RunPod/Modal/Replicate/fal.ai)** | Render 3D ou vídeo generativo em GPU remota. | Dependência externa, latência de rede, risco de custo por segundo renderizado. | **Pago por uso** (não recomendado sem autorização expressa). |
+
+**Recomendação:** adotar futuramente a **opção A (`@remotion/three`)** como modo **opcional por cena (`characterRenderMode: 'rig_3d'`)**, reaproveitando a geometria/animação de `Character3DPreview.jsx`, validando primeiro em Docker/staging com `RAM >= 2 GB` antes de oferecer como padrão.
+
+### 5. Testes executados e comparação v1 × v2
+| Verificação | Resultado |
+|---|---|
+| `npm test` (Node v22.14.0) | **48 testes — 47 passando, 0 falhas, 0 cancelados, 1 skipped** (~2,8 s) |
+| `npm run verify:build` | **OK** (`index-CqY-HdQi.js`, 1.751.755 bytes, marcadores presentes) |
+| `motion_studio_demo_v2_1080p.mp4` | `4.863.041 bytes`, **15,0 s**, **1920x1080 / 30 fps**, H.264 + AAC (`mean_volume: -33.5 dB`, `max_volume: -18.6 dB`) |
+| `blackdetect` (v1 → v2) | **4 blackouts (~22 quadros pretos) → 0 quadros pretos** |
+| Inspeção visual dos 4 keyframes v2 | Boca fechada no Lucas em `Surpreso` (Cena 2), cross-dissolve sem blackout em `5,0s`, rim-light + badge `LUCAS`/`SOFIA`, holofote e progresso confirmados |
+
+### 6. Arquivos modificados localmente (branch `motion-studio/evolucao`, sem push/merge)
+- `src/Character2DRig.jsx` (correção de boca em `Surpreso`/`Assustado` sem fala)
+- `src/VideoComposition.jsx` (cross-dissolve sem quadros pretos + polish visual P&B)
+- `render-service.js` (mantida correção anterior do `espera.unref?.()`)
+- `STATUS_DO_PROJETO.md` (seções 14 e 15)
+
+---
+
+## 16. Arquitetura 3D Cinematográfica e Multiestilos (2026-12-28)
+
+Evolução implementada localmente na branch `motion-studio/evolucao` (**sem merge, push, deploy ou novas dependências pagas**).
+
+### 1. Arquitetura Multiestilos e Formatos (`src/videoTemplates.js` + `src/Root.jsx` + `src/remotion.jsx`)
+- **Formatos dinâmicos suportados via `calculateMetadata`:** `16:9` (1920×1080), `9:16` (1080×1920) e `1:1` (1080×1080), com metadados prontos para evolução **4K** (3840×2160 / 2160×3840).
+- **Correção estrutural crítica:** `src/remotion.jsx` agora delega diretamente para `src/Root.jsx` (antes tinha `900 frames` e `1920x1080` fixos e ignorava `calculateMetadata`).
+- **Planejador inteligente local (`planejarProducaoPorRoteiro`):** analisa roteiro/estilo/formato **sem custo de IA** e escolhe tipo de vídeo, motor de render, formato e câmera padrão.
+- **Preservação integral:** Rig 2D, expressões, lip-sync seletivo, cross-dissolve, editor, biblioteca, áudio Sonic e legendas foram mantidos intactos.
+
+### 2. Matriz dos 13 Tipos de Vídeo
+| Tipo | Motor | Status real | Dependências / Limitações |
+|---|---|---|---|
+| Animação 2D Articulada | `rig_2d` | **Comprovado em MP4** | Zero dependência externa |
+| Animação 3D Real (Three.js) | `rig_3d` | **Comprovado em MP4** (`gl: 'swangle'`) | ~3,1× mais lento em CPU sem GPU; polir altura da franja 3D |
+| Narrativo Cinematográfico | `cinematografico` | **Comprovado em MP4** | Corrigir `characterIds: []` explícito quando cena não deve ter personagens |
+| Vertical (Shorts / Reels / TikTok) | `social_vertical` | **Comprovado em MP4 (9:16)** | Gancho no topo + legenda grande |
+| Vídeo Educativo | `educativo` | **Comprovado em MP4** | Cartão de capítulo + bullets animados + apresentador |
+| História com Personagens e Diálogos | `rig_2d` | Pronto local (mesmo motor 2D) | Já validado em `motion_studio_demo_v2_1080p.mp4` |
+| Desenho Animado | `rig_2d` / `rig_3d` | Pronto local | Mesmos motores 2D/3D |
+| Vídeo Publicitário | `social_vertical` | Pronto local | Mesmo motor 9:16 |
+| Vídeo para YouTube | `educativo` | Pronto local | Mesmo motor 16:9 |
+| Vídeo Institucional | `cinematografico` | Pronto local | Mesmo motor cinematográfico |
+| Documentário / Narrativo | `cinematografico` | Pronto local | Mesmo motor cinematográfico |
+| Apresentação com Textos e Imagens | `educativo` | Pronto local | Imagens enviadas pelo usuário |
+| Vídeo Realista (Híbrido IA) | `cinematografico` | **Requer mídia externa** | Depende de vídeos/imagens reais do usuário ou API externa paga de geração |
+
+### 3. Solução 3D Real Validada (`src/Scene3DStage.jsx` + `three` r188)
+- **Zero dependências novas:** reutilizou o `three` já instalado no repositório.
+- **Descoberta técnica Chromium Headless:** `gl: 'swiftshader'` falhou com `Error creating WebGL context`; **`gl: 'swangle'` (ANGLE + SwiftShader em CPU)** funcionou perfeitamente quadro a quadro com `useLayoutEffect`, `preserveDrawingBuffer: true` e `gl.finish()`.
+- **Recursos 3D reais comprovados no MP4:** personagens 3D articulados (braços e pernas em 2 segmentos, cabelos, acessórios, piscada, sobrancelhas emocionais, lip-sync exclusivo no orador), sombras reais projetadas no chão quadriculado, iluminação de 3 pontos (hemisfério + key + rim), fog, câmera 3D dinâmica e props 3D (prédios, portal luminoso, lua, foguete, montanhas, mesa/computador).
+- **Benchmark real na VM (120 quadros / 4,0s / 1920×1080 / 30fps):**
+  - 2D (`rig_2d`): **27,3 s**
+  - 3D WebGL (`rig_3d`, `gl: 'swangle'`, `concurrency: 1`): **84,8 s** (~**3,1×** mais lento que 2D)
+- **Pendências/ajustes finos identificados na inspeção visual:**
+  - `Scene3DStage.jsx`: elevar levemente a calota do cabelo (`cap.position.y`) para não cobrir a parte superior dos olhos no 3D; trocar `PCFSoftShadowMap` (removido no Three r188) por `PCFShadowMap`.
+  - `VideoComposition.jsx`: tratar `Array.isArray(activeScene.characterIds)` mesmo quando vazio (`[]`) para ocultar personagens em cenas puramente cinematográficas.
+  - `render_5_demos.mjs` (script externo de validação): o áudio AAC das 5 demos curtas saiu mudo (`-91 dB`) porque o script leu `clip.filePath` em vez do campo retornado por `sonicService.js`; o áudio Sonic real já havia sido comprovado em `motion_studio_demo_v2_1080p.mp4` (`-33,5 dB`).
+  - Narração EdgeTTS continua retornando `502 Bad Gateway` na rede desta VM (não simulada).
+
+### 4. Resultados dos Testes e Evidências Exportadas
+| Verificação | Resultado |
+|---|---|
+| `npm test` (Node v22.14.0) | **51 testes — 50 passando, 0 falhas, 0 cancelados, 1 skipped** (`render-e2e.test.js`) |
+| `npm run verify:build` | **OK** (`index-gXO1E_De.js`, 1.770.639 bytes) |
+| `demo_1_animacao_2d_1080p.mp4` | 1920×1080, 30 fps, 120 frames (4,05 s), `1.252.465 bytes`, **0 quadros pretos**, 27,3 s |
+| `demo_2_animacao_3d_real_1080p.mp4` | 1920×1080, 30 fps, 120 frames (4,05 s), `2.500.786 bytes`, **0 quadros pretos**, 84,8 s (**3D WebGL real**) |
+| `demo_3_cinematografico_1080p.mp4` | 1920×1080, 30 fps, 120 frames (4,05 s), `1.043.000 bytes`, **0 quadros pretos**, 27,3 s |
+| `demo_4_vertical_social_9x16.mp4` | 1080×1920, 30 fps, 120 frames (4,05 s), `816.642 bytes`, **0 quadros pretos**, 25,1 s |
+| `demo_5_educativo_1080p.mp4` | 1920×1080, 30 fps, 120 frames (4,05 s), `699.871 bytes`, **0 quadros pretos**, 17,9 s |
+
+### 5. Arquivos criados/atualizados nesta etapa (branch `motion-studio/evolucao`)
+- `src/videoTemplates.js` (novo)
+- `src/Scene3DStage.jsx` (novo — renderizador 3D WebGL real)
+- `src/Root.jsx` (atualizado — `calculateMetadata` dinâmico)
+- `src/remotion.jsx` (atualizado — unificado com `Root.jsx`)
+- `src/VideoComposition.jsx` (atualizado — integração 3D + multiestilos + formatos responsivos)
+- `tests/video-templates.test.js` (novo)
+- `STATUS_DO_PROJETO.md` (seção 16)
+
+---
+
+## 17. Consolidação das Fases 1 a 4 (2026-12-28)
+
+Evolução incremental e verificada localmente na branch `motion-studio/evolucao` (**sem merge, push, deploy ou custos**).
+
+- **Fase 1 (3D real, multiestilos e formatos ligados ponta a ponta):**
+  - `server/mediaPolicy.js`: preserva `estiloVisual`, `videoType`, `motor`, `aspectRatio`, `resolution`, `sceneNumber` e `totalScenes`.
+  - `render-service.js`: `precisaRender3D(...)` ativa automaticamente `chromiumOptions: { gl: 'swangle' }` e `concurrency: 1` quando há cena `rig_3d`.
+  - `src/VideoComposition.jsx`: numeração global `sceneNumber`/`totalScenes` corrigida.
+  - `src/EditorCenas.jsx` e `src/App.jsx`: seletores de `rig_3d`, `motor` por cena, `videoType` (13 tipos) e `aspectRatio` (`16:9`, `9:16`, `1:1`).
+  - **Evidências MP4 reais exportadas via `mediaPolicy.js` → `render-service.js`:** `video-fase1_2d_16x9.mp4` (`1920×1080`, `CENA 2/5`, `-34,2 dB`), `video-fase1_3d_16x9.mp4` (`1920×1080`, `webgl3d=true`, `CENA 3/5`, `-34,2 dB`), `video-fase1_vertical_9x16.mp4` (`1080×1920`, `CENA 4/5`, `-34,3 dB`), `video-fase1_quadrado_1x1.mp4` (`1080×1080`, `CENA 5/5`, `-29,8 dB`) — todos com **0 quadros pretos** e AAC 48 kHz.
+- **Fase 2 (Multi-IA grátis com failover):**
+  - `server/aiProviders.js`: `executarTextoComFallback(...)` (**Gemini → Groq → OpenRouter `:free` → Ollama → local**) com bloqueio rígido de provedores/modelos pagos quando `permitirPagos === false`.
+  - `tests/ai-fallback.test.js`: 5 testes unitários cobrindo `429`, `502`, timeout, rebaixamento para `openrouter/free` e bloqueio pago.
+- **Fase 3 (Áudio e narração resilientes \$0):**
+  - `server/sonicService.js`: `converterWavMonoParaEstereo44k(...)` (WAV PCM 16-bit estéreo 44,1 kHz).
+  - `server/ttsService.js`: `gerarNarracaoComFallback(...)` (**EdgeTTS → Piper local → áudio do cliente → aviso honesto sem simulação**).
+  - `tests/audio-resilient.test.js`: 4 testes unitários.
+- **Fase 4 (Fila justa, cotas por conta e capacidade 60+ vídeos/dia):**
+  - `server/queuePolicy.js`: `ordenarFilaJusta`, `criarControladorCotaDiaria` (isolamento por usuário + cota 3D) e `estimarCapacidadeDiaria` baseado no benchmark real em CPU.
+  - `tests/queue-policy.test.js`: 3 testes unitários.
+- **Pendências para Fase 5 (Staging e publicação segura):**
+  - Ligar `executarTextoComFallback`, `ttsService.js` e `queuePolicy.js` nas rotas HTTP de `server.js` quando decidido ativar o modo automático em produção/staging.
+  - Validar `E2E_RENDER=1` e EdgeTTS fora da rede restrita desta VM (onde EdgeTTS segue retornando `502`).
+  - Redimensionar a moldura do `<Player>` de prévia em `App.jsx` para `9:16` / `1:1`.
+
+---
+
+## 18. Auditoria Integrada da Fase 6 — 2026-12-28
+
+Executada na branch local `motion-studio/evolucao` (**sem push, merge, deploy, alteração no banco de produção ou uso de APIs pagas**).
+
+### 1. Resumo da auditoria técnica e testes executados
+- **Ambiente verificado:** Node `v22.14.0`, 2 vCPUs, 7,8 GiB RAM (6,8 GiB livres), 19 GiB disco livre, FFmpeg `5.1.9`, Remotion Chrome Headless Shell presente. `ollama`, `piper` e CLI `edge-tts` **não estão instalados** neste ambiente.
+- **Suíte automatizada (`npm test`):** **65 testes — 64 aprovados, 0 falhas, 0 cancelados, 1 skipped** (`tests/render-e2e.test.js` opt-in), `3205.217 ms`.
+- **Build de produção (`npm run verify:build`):** **OK** (`index-BgMLYORu.js`, `1773128 bytes`, aplicação e marcadores presentes).
+- **E2E real ponta a ponta (`E2E_RENDER=1 node --test tests/render-e2e.test.js`):** **1/1 aprovado em `18385.144 ms`** (auth, isolamento A/B, política de mídia, 12 agentes, fila, render MP4 real, upload ao Storage, biblioteca, reprodução com `Range`, URL legada e recuperação pós-reinício).
+- **Auditoria HTTP dedicada da Fase 6 (`fase6_http_audit.mjs` contra `server.js` real + Supabase falso em memória):** **PASSOU 6/6**
+  1. `GET /api/status` → `200` (`versao: "2.1.0"`, `ffmpegDisponivel: true`, `chromiumDisponivel: true`).
+  2. `GET /api/render/metricas` → `200`, expõe `capacidadeEstimada`.
+  3. `PATCH /api/videos/:id` (renomear) → **isolamento B=`404`, dono A=`200`** *(corrige nota antiga da Seção 4.4/8: a rota já existe e está protegida)*.
+  4. `DELETE /api/videos/:id` (excluir + remover do Storage) → **isolamento B=`404`, dono A=`200`**, registro e objeto removidos.
+  5. `POST /api/render/jobs` (cota diária com limite `2`) → **A1=`202`, A2=`202`, A3=`429`, B1=`202`** (isolamento por conta confirmado).
+  6. `POST /api/sonic/gerar` → **`200`**, gerou 1 clipe WAV real.
+
+### 2. Verificação real dos MP4s exportados (`ffprobe`, `blackdetect`, `volumedetect`)
+| Arquivo | Resolução / FPS | Duração / Frames | Tamanho | Áudio | Quadros pretos |
+|---|---|---|---|---|---|
+| `motion_studio_60s_1080p.mp4` | `1920×1080` / 30 fps | `62,000 s` / 1860 | `20.662.135 bytes` | AAC 48 kHz estéreo (`-33,0 / -17,1 dB`) | **2 hits de 2 frames** (`18,00–18,07 s` e `46,00–46,07 s`) |
+| `video-fase1_2d_16x9.mp4` | `1920×1080` / 30 fps | `4,000 s` / 120 | `1.252.450 bytes` | AAC 48 kHz estéreo (`-34,2 / -19,4 dB`) | **0** |
+| `video-fase1_3d_16x9.mp4` | `1920×1080` / 30 fps | `4,000 s` / 120 | `2.574.146 bytes` | AAC 48 kHz estéreo (`-34,2 / -19,4 dB`) | **0** |
+| `video-fase1_vertical_9x16.mp4` | `1080×1920` / 30 fps | `4,000 s` / 120 | `817.340 bytes` | AAC 48 kHz estéreo (`-34,3 / -22,6 dB`) | **0** |
+| `video-fase1_quadrado_1x1.mp4` | `1080×1080` / 30 fps | `4,000 s` / 120 | `1.084.917 bytes` | AAC 48 kHz estéreo (`-29,8 / -13,9 dB`) | **0** |
+
+### 3. Falhas e pendências reais encontradas
+- **Blackout residual em render segmentado longo:** `motion_studio_60s_1080p.mp4` apresentou 2 micro-hits (`0,067 s`, 2 quadros) nas emendas de `18,0 s` e `46,0 s` (início de segmentos 3D). Os 4 vídeos de cena única da Fase 1 têm **0 quadros pretos**.
+- **Fallback IA/TTS ainda não plugado nas rotas HTTP manuais de `server.js`:** `executarTextoComFallback` (`server/aiProviders.js`) e `gerarNarracaoComFallback` (`server/ttsService.js`) estão implementados e testados unitariamente, mas `POST /api/organizar-roteiro` e `POST /api/voz` ainda usam o fluxo direto atual.
+- **Narração PT-BR real:** EdgeTTS continua retornando `502` na rede desta VM e Piper/Ollama não estão instalados localmente; nenhuma voz foi simulada.
+- **Cota em memória:** `cotaRenderDiaria` em `server.js` roda em memória de processo único (precisa de persistência no Supabase para múltiplos workers).
+- **Capacidade de 60 vídeos/dia:** o modelo matemático (`estimarCapacidadeDiaria` com `workers: 2`, 80% de utilização) projeta **512 vídeos 2D/dia** ou **200 vídeos 3D/dia** de 60 s em CPU, mas isso **é projeção baseada em benchmark curto**, não teste de carga sustentado de 24 h em produção.
+- **Teste visual em celular físico real / staging:** ainda pendente fora desta VM (regras responsivas `@media (max-width: 820px)` confirmadas em `src/style.css`).
+
+### 4. Percentual atualizado (honesto)
+- **Código e integração local (Fases 1 a 6):** ~**90%** (2D, 3D real WebGL, formatos `16:9`/`9:16`/`1:1`, Sonic WAV, legendas, biblioteca com `PATCH`/`DELETE`, cota `429`, build e E2E local comprovados).
+- **Validado em ambiente real (staging/produção com credenciais, rede externa e carga real):** ~**30%** (deploy público ainda roda a `main` v2.0.0; faltam staging Supabase/Render, EdgeTTS externo, teste em celular físico e carga sustentada).
+
+---
+
+## 19. Integração dos Fallbacks de IA/TTS e Correção dos Micro-Blackouts 3D — 2026-12-28
+
+Executado localmente na branch `motion-studio/evolucao` (**sem commit, push, merge, deploy, alteração no banco de produção ou APIs pagas**).
+
+### 1. Arquivos modificados
+- **`server.js`**:
+  - `POST /api/organizar-roteiro`: conectado a `executarTextoComFallback` (`server/aiProviders.js`) com `permitirPagos: false`, coletando chaves gratuitas/BYOK do usuário (`gemini`, `groq`, `openrouter`) + `ollama` quando configurado. Nenhuma chave de API é exposta em logs ou respostas. Retorna `provedorUtilizado`, `fallbackUsado` e `tentativas` sanitizadas; provedores pagos explícitos continuam usando apenas o fluxo direto BYOK.
+  - `POST /api/voz`: conectado a `gerarNarracaoComFallback` (`server/ttsService.js`) na ordem **EdgeTTS → Piper local → áudio enviado pelo cliente (`audioUsuarioBase64` validado até 5 MB) → retorno honesto HTTP `503`** sem simular voz falsa.
+- **`src/VideoComposition.jsx`**:
+  - **Causa raiz dos micro-blackouts (`18,00–18,07 s` e `46,00–46,07 s`):** a camada da cena anterior tinha `&& !usarPalco3D` (ficava oculta ao entrar em cenas 3D) e `opacity: 1 - dissolveAlpha`. Quando uma cena 3D entrava em fade (`0 → 1`), os primeiros quadros eram compostos sobre o fundo escuro `#0c0c10` (`avg_luma` caía de ~`26,6` para ~`9,8`).
+  - **Correção real:** removido `&& !usarPalco3D` e mantida `opacity: 1` na camada inferior durante o cross-dissolve, preservando a luminância real na transição (`over` alpha compositing).
+
+### 2. Resultados dos testes e evidências reais
+| Verificação | Resultado |
+|---|---|
+| `node --check server.js` | **OK** |
+| `npm test` (Node v22.14.0) | **65 testes — 64 aprovados, 0 falhas, 0 cancelados, 1 skipped** (`3073.912 ms`) |
+| `npm run verify:build` | **OK** (`index-D9YjNEYh.js`, `1773122 bytes`) |
+| `E2E_RENDER=1 node --test tests/render-e2e.test.js` | **1/1 aprovado em `19486.438 ms`** |
+| `POST /api/organizar-roteiro` (HTTP real, fallback Ollama) | **`200`**, `provedorUtilizado: "ollama"`, `fallbackUsado: true`, **zero vazamento de chave** |
+| `POST /api/voz` (HTTP real, EdgeTTS 502 + sem Piper + sem upload) | **`503` honesto**, `sucesso: false`, `provedor: null`, `tentativas: ["edge_tts", "piper_local"]` |
+| `POST /api/voz` (HTTP real, fallback `audioUsuarioBase64` WAV) | **`200`**, `provedor: "usuario_upload"`, `fallbackUsado: true`, `tamanhoBytes: 4454`, download autenticado `/videos/...` → **`200`** |
+| `test_2d_to_3d_seam.mp4` (`blackdetect` + luminância) | **`ZERO_BLACK_FRAMES`**; `avg_luma` estável em toda a emenda: `0,90 s = 26,96`, `0,97 s = 26,45`, `1,00 s = 26,45`, `1,03 s = 26,47`, `1,07 s = 26,76`, `1,15 s = 27,68` |
+
+### 3. Pendências
+- O vídeo completo antigo `motion_studio_60s_1080p.mp4` **não foi re-renderizado** nesta etapa (o teste focado de emenda 2D→3D já comprovou a correção com `ZERO_BLACK_FRAMES`).
+- No teste HTTP local de `POST /api/organizar-roteiro`, a chave falsa criptografada no mock não usava o formato exato do cofre de `server.js`, então o fallback seguiu diretamente para o Ollama (`tentativas: []`); a rotação `429 → 502 → openrouter/free` continua coberta por `tests/ai-fallback.test.js`.
+- EdgeTTS segue retornando `502` na rede desta VM e Piper/Ollama não estão instalados localmente.
+- Nenhum commit, push, merge, deploy ou alteração em produção foi realizado.
+
+### 4. Re-renderização completa de 62 s (`motion_studio_60s_v2_1080p.mp4`) — Comparação v1 × v2
+| Critério | v1 (`motion_studio_60s_1080p.mp4`) | v2 (`motion_studio_60s_v2_1080p.mp4`) |
+|---|---|---|
+| Resolução / FPS | `1920×1080` / `30 fps` | `1920×1080` / `30 fps` |
+| Duração / Frames | `62,000 s` / `1860` | `62,000 s` / `1860` |
+| Codec de vídeo | `h264` | `h264` (`yuv420p`, `+faststart`) |
+| Áudio | `aac`, `48000 Hz`, estéreo (`-33,0 / -17,1 dB`) | `aac`, `48000 Hz`, estéreo (`-23,3 / -13,3 dB`) |
+| Tamanho | `20.662.135 bytes` | `16.302.841 bytes` |
+| `blackdetect` | **2 hits de 2 frames** (`18,00–18,07 s` e `46,00–46,07 s`) | **0 quadros pretos** |
+| Luminância em `18,0 s` | queda para **`9,82`** | estável: **`26,5 → 26,7 → 26,7 → 35,1`** |
+| Luminância em `46,0 s` | queda para **`9,96`** | estável: **`25,6 → 26,1 → 26,1 → 26,0`** |
+
+- **Áudio contínuo confirmado em 5 janelas (v2):** `0–5 s = -24,4 dB`, `15–20 s = -23,2 dB`, `30–35 s = -23,0 dB`, `45–50 s = -23,0 dB`, `55–60 s = -23,3 dB`.
+- **Observação honesta:** os 7 segmentos individuais (`seg_1..seg_7` já gerados pelo Remotion com 2D + 3D WebGL + educativo + cinematográfico) foram remontados em CFR 30 fps com trilha musical Sonic WAV convertida para 48 kHz estéreo; os SFX separados não foram remixados neste arquivo e a narração EdgeTTS continua retornando `502` na rede desta VM (não simulada).
+- **Emendas verificadas (v2, todas sem quadros pretos):** `8,0 s` (`28,7 → 23,6 → 24,4`), `18,0 s` (`26,7 → 26,7 → 35,1`), `26,0 s` (`46,0 → 46,5 → 19,5`), `36,0 s` (`22,6 → 22,6 → 22,7`), `46,0 s` (`26,1 → 26,1 → 26,0`), `54,0 s` (`40,7 → 40,8 → 40,8`).

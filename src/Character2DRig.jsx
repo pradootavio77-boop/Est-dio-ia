@@ -194,8 +194,13 @@ export default function Character2DRig({
       return <ellipse cx="0" cy="18" rx="7" ry="3.8" fill="#3a171c" stroke="#1b0a0c" strokeWidth="1.5" />;
     }
 
-    if (expr === 'Surpreso' || expr === 'Assustado') {
-      return <ellipse cx="0" cy="19" rx="5.5" ry="7" fill="#3a171c" />;
+    if (expr === 'Surpreso') {
+      // Boca fechada/curvada quando NÃO está falando (evita parecer lip-sync ativo)
+      return <path d="M -6.5 19 Q 0 14.5 6.5 19" stroke="#3a171c" strokeWidth="2.8" strokeLinecap="round" fill="none" />;
+    }
+    if (expr === 'Assustado') {
+      // Linha tensa fechada quando NÃO está falando
+      return <path d="M -8 20 Q -4 17 0 20 Q 4 23 8 20" stroke="#3a171c" strokeWidth="2.6" strokeLinecap="round" fill="none" />;
     }
     if (expr === 'Triste') {
       return <path d="M -10 22 Q 0 13 10 22" stroke="#3a171c" strokeWidth="2.8" strokeLinecap="round" fill="none" />;

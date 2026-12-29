@@ -98,6 +98,18 @@ export function prepararOpcoesRender(corpo = {}, { porta }) {
     })
     .filter(clip => clip.src);
 
+  const FORMATOS_PERMITIDOS = new Set(['16:9', '9:16', '1:1']);
+  const MOTORES_PERMITIDOS = new Set(['rig_2d', 'rig_3d', 'educativo', 'cinematografico', 'social_vertical']);
+  const TIPOS_PERMITIDOS = new Set([
+    'animacao_2d', 'animacao_3d', 'cinematografico', 'educativo', 'vertical_social',
+    'historia_personagens', 'desenho_animado', 'publicitario', 'youtube',
+    'institucional', 'documentario', 'apresentacao', 'realista'
+  ]);
+  const formatoRaw = String(corpo.aspectRatio || corpo.formato || '').trim();
+  const motorRaw = String(corpo.motor || '').trim();
+  const tipoRaw = String(corpo.videoType || '').trim();
+  const resolucaoRaw = String(corpo.resolution || '').trim().toLowerCase();
+
   const opcoes = {
     title: String(corpo.title || 'Meu vídeo').slice(0, 200),
     background: COR.test(corpo.background) ? corpo.background : '#101a35',
@@ -107,6 +119,18 @@ export function prepararOpcoesRender(corpo = {}, { porta }) {
     sceneDurations: lista(corpo.sceneDurations),
     audioClips
   };
+
+  if (corpo.estiloVisual) opcoes.estiloVisual = String(corpo.estiloVisual).slice(0, 100);
+  if (FORMATOS_PERMITIDOS.has(formatoRaw)) opcoes.aspectRatio = formatoRaw;
+  if (MOTORES_PERMITIDOS.has(motorRaw)) opcoes.motor = motorRaw;
+  if (TIPOS_PERMITIDOS.has(tipoRaw)) opcoes.videoType = tipoRaw;
+  if (resolucaoRaw === '1080p' || resolucaoRaw === '4k') opcoes.resolution = resolucaoRaw;
+  if (Number.isFinite(Number(corpo.sceneNumber)) && Number(corpo.sceneNumber) >= 1) {
+    opcoes.sceneNumber = Math.floor(Number(corpo.sceneNumber));
+  }
+  if (Number.isFinite(Number(corpo.totalScenes)) && Number(corpo.totalScenes) >= 1) {
+    opcoes.totalScenes = Math.floor(Number(corpo.totalScenes));
+  }
 
   if (typeof corpo.showSubtitles === 'boolean') {
     opcoes.showSubtitles = corpo.showSubtitles;

@@ -116,7 +116,6 @@ export async function executarComCancelamento(executar, timeoutMs, {
         tarefa.catch(() => {}),
         new Promise(resolve => {
           espera = setTimeout(resolve, esperaCancelamentoMs);
-          espera.unref?.();
         })
       ]);
       clearTimeout(espera);
@@ -154,9 +153,26 @@ export async function executarTentativasRender(operacao, {
   throw erroFinal || new Error('Não há tentativas restantes para este job.');
 }
 
-async function renderizarVideo({
+export function precisaRender3D({ videoType = '', motor = '', scenes = [] } = {}) {
+  if (videoType === 'animacao_3d' || motor === 'rig_3d') return true;
+  return Array.isArray(scenes) && scenes.some(
+    s => s && (s.motor === 'rig_3d' || s.characterRenderMode === 'rig_3d')
+  );
+}
+
+export async function renderizarVideo({
   title = 'Meu vídeo criado no Estúdio IA',
   background = '#101a35',
+  estiloVisual = '',
+  videoType = 'animacao_2d',
+  motor = '',
+  aspectRatio = '16:9',
+  formato = '',
+  resolution = '1080p',
+  sceneNumber = null,
+  totalScenes = null,
+  showSubtitles = true,
+  subtitles = [],
   durationInSeconds = 10,
   characters = [],
   scenes = [],
@@ -176,17 +192,30 @@ async function renderizarVideo({
   const inputProps = {
     title,
     background,
+    estiloVisual,
+    videoType,
+    motor,
+    aspectRatio: aspectRatio || formato || '16:9',
+    resolution,
+    sceneNumber,
+    totalScenes,
+    showSubtitles,
+    subtitles,
     characters,
     scenes,
     sceneDurations,
     audioClips
   };
 
+  const usarWebGL3D = precisaRender3D({ videoType, motor, scenes });
+  const concurrencyEfetiva = usarWebGL3D ? 1 : RENDER_CONCURRENCY;
+
   // Permite usar um Chromium instalado no sistema (container/imagem própria)
-  // em vez de baixar o Chrome Headless Shell a cada build.
-  const opcoesNavegador = BROWSER_EXECUTABLE
-    ? { browserExecutable: BROWSER_EXECUTABLE }
-    : {};
+  // e ativa automaticamente gl: 'swangle' quando houver cena rig_3d (WebGL CPU).
+  const opcoesNavegador = {
+    ...(BROWSER_EXECUTABLE ? { browserExecutable: BROWSER_EXECUTABLE } : {}),
+    ...(usarWebGL3D ? { chromiumOptions: { gl: 'swangle' } } : {})
+  };
 
   if (controle?.cancelado) throw new Error('Renderização cancelada.');
   const composition = await selectComposition({
@@ -236,7 +265,7 @@ async function renderizarVideo({
     outputLocation,
     inputProps,
     ...opcoesNavegador,
-    concurrency: RENDER_CONCURRENCY,
+    concurrency: concurrencyEfetiva,
     onProgress: info => {
       if (typeof onProgress === 'function') {
         const pct = Math.min(99, Math.max(0, Math.round((info?.progress || 0) * 100)));
@@ -262,7 +291,10 @@ async function renderizarVideo({
     metricas: {
       memoriaAntes,
       memoriaDepois,
-      concurrency: RENDER_CONCURRENCY,
+      concurrency: concurrencyEfetiva,
+      webgl3d: usarWebGL3D,
+      aspectRatio: inputProps.aspectRatio,
+      videoType: inputProps.videoType,
       fps: composition.fps,
       durationInFrames
     }
