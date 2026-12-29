@@ -149,3 +149,41 @@ export async function gerarNarracaoComFallback({
     aviso: 'Narração por voz indisponível no momento; o vídeo seguirá com música/SFX Sonic e legendas.'
   };
 }
+
+export const VOZES_PT_BR_RECOMENDADAS = [
+  { id: 'pt-BR-AntonioNeural', nome: 'Antonio (PT-BR)', genero: 'masculina', provedor: 'edge_tts' },
+  { id: 'pt-BR-FranciscaNeural', nome: 'Francisca (PT-BR)', genero: 'feminina', provedor: 'edge_tts' },
+  { id: 'pt-BR-ThalitaNeural', nome: 'Thalita (PT-BR)', genero: 'feminina', provedor: 'edge_tts' }
+];
+
+export async function diagnosticarProvedoresTts({
+  piperBin = process.env.PIPER_BIN || '',
+  piperModel = process.env.PIPER_MODEL || ''
+} = {}) {
+  const piperBinOk = await arquivoExiste(piperBin);
+  const piperModelOk = await arquivoExiste(piperModel);
+  const piperPronto = piperBinOk && piperModelOk;
+
+  return {
+    piperLocal: {
+      disponivel: piperPronto,
+      binConfigurado: Boolean(piperBin),
+      modeloConfigurado: Boolean(piperModel),
+      binEncontrado: piperBinOk,
+      modeloEncontrado: piperModelOk,
+      motivo: piperPronto
+        ? 'Piper local pronto para narração offline gratuita.'
+        : 'Defina PIPER_BIN e PIPER_MODEL apontando para arquivos válidos para TTS offline.'
+    },
+    edgeTts: {
+      instalado: true,
+      requerRede: true,
+      aviso: 'Gratuito via rede externa; sujeito a bloqueios 502/rate limit em ambientes restritos.'
+    },
+    uploadUsuario: {
+      disponivel: true,
+      aviso: 'Sempre disponível como fallback real com áudio gravado ou enviado.'
+    },
+    vozesPtBr: VOZES_PT_BR_RECOMENDADAS
+  };
+}

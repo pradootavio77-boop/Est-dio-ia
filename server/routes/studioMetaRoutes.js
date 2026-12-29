@@ -20,6 +20,8 @@ import { planejarDirecaoCenas } from '../../src/modules/direction/directorEngine
 import { construirCenarioPorDescricao } from '../../src/modules/worlds/worldBuilder.js';
 import { planejarSegmentosRender } from '../../src/modules/render/segmentPlanner.js';
 import { montarProducaoInteligente } from '../../src/modules/studio/smartStudioEngine.js';
+import { diagnosticarProvedoresTts } from '../ttsService.js';
+import { PRESETS_EMOCAO_VOZ } from '../../src/modules/audio/audioMixer.js';
 
 const passThrough = (_req, _res, next) => next();
 
@@ -92,6 +94,15 @@ export function registerStudioMetaRoutes(app, {
       sucesso: true,
       resumo: resumirDepartamentos(DEPARTAMENTOS_OPERACAO),
       departamentos: DEPARTAMENTOS_OPERACAO
+    });
+  });
+
+  app.get('/api/audio/diagnostico', async (_req, res) => {
+    const tts = await diagnosticarProvedoresTts();
+    return res.json({
+      sucesso: true,
+      tts,
+      presetsEmocao: Object.values(PRESETS_EMOCAO_VOZ)
     });
   });
 
