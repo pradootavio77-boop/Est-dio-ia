@@ -19,6 +19,7 @@ import {
 } from './characterSchema.js';
 import { PERSONAGENS_PRESETS, criarPersonagemDePreset } from './modules/characters/presets.js';
 import { construirPromptPersonagem } from './modules/visuals/promptBuilder.js';
+import { validarReferenciaVisual } from './modules/visuals/referenceValidator.js';
 
 const API_URL = (
   (import.meta.env.VITE_VOICE_API_URL || '').replace(/\/$/, '') ||
@@ -164,6 +165,12 @@ export default function CharacterCreator({ onSave, initialCharacter = null }) {
     const leitor = new FileReader();
     leitor.onload = () => {
       const dataUrl = String(leitor.result || '');
+      const validacao = validarReferenciaVisual({ dataUrl, tipo: 'personagem', rotulo: personagem.name || 'Referência' }, { maxBytes: 2 * 1024 * 1024 });
+      if (!validacao.valida) {
+        setErro(true);
+        setMensagem(validacao.erros[0] || 'Foto de referência inválida.');
+        return;
+      }
       const base64 = dataUrl.split(',')[1];
       if (!base64) return;
       setReferencia({ data: base64, mimeType: arquivo.type });

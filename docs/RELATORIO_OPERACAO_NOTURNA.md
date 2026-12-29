@@ -38,3 +38,7 @@
 ## Ciclos 17–18
 - **Ciclo 17 (`4374d29`):** barra de busca rápida do catálogo de recursos (`buscarRecursosCatalogo`) na aba **Roteiro & Cenas** de `src/App.jsx`, e smoke test HTTP `200 OK` nas 7 rotas novas/atualizadas.
 - **Ciclo 18 (regressão E2E real):** `E2E_RENDER=1 node --test tests/render-e2e.test.js` — **1/1 aprovado em `20520.65 ms`** (auth, isolamento, fila, render MP4, Storage, biblioteca e Range).
+
+## Ciclos 19–20
+- **Ciclo 19 (`f1a9648`):** planejador de série e episódios (`seriesPlanner.js`) integrado em `src/App.jsx`.
+- **Ciclo 20:** `validarReferenciaVisual` (`referenceValidator.js`) integrado ao upload de foto de referência em `src/CharacterCreator.jsx`.
