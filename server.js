@@ -31,25 +31,14 @@ import {
   executarTextoComProvedor,
   executarTextoComFallback
 } from './server/aiProviders.js';
-import { listarAgentesPublico } from './agents/registry.js';
 import {
-  planejarExecucaoAtlas,
   executarPipelineAgentes,
   listarHistoricoMemoria
 } from './agents/orchestrator.js';
-import { gerarLegendasDasCenas } from './agents/subtitles.js';
 import { listarProvedoresSonic, gerarPacoteSonic } from './server/sonicService.js';
 import { gerarNarracaoComFallback } from './server/ttsService.js';
-import { EQUIPES_OPERACAO, DEPARTAMENTOS_OPERACAO, detectarConflitosArquivos, resumirDepartamentos } from './server/teamCoordinator.js';
-import { coletarDiagnosticoSistema } from './server/diagnostics.js';
-import { auditarContinuidadeProjeto } from './src/modules/quality/continuityChecker.js';
-import { listarTemplates } from './src/modules/templates/templateCatalog.js';
-import { buscarRecursosCatalogo } from './src/modules/library/assetCatalog.js';
-import { listarStatusRecursosExternos } from './src/modules/contracts/externalContracts.js';
-import { listarPlanosFuturos } from './src/modules/saas/quotaPlans.js';
-import { planejarDirecaoCenas } from './src/modules/direction/directorEngine.js';
-import { construirCenarioPorDescricao } from './src/modules/worlds/worldBuilder.js';
-import { planejarSegmentosRender } from './src/modules/render/segmentPlanner.js';
+import { listarAgentesPublico } from './agents/registry.js';
+import { registerStudioMetaRoutes } from './server/routes/studioMetaRoutes.js';
 import { estimarCapacidadeDiaria } from './server/queuePolicy.js';
 import { createQuotaStore } from './server/quotaStore.js';
 import { criarRateLimiter, LIMITES_RATE_PADRAO, lerLimitePositivo } from './server/middleware/rateLimit.js';
@@ -1371,153 +1360,12 @@ app.get('/api/render/metricas', (req, res) => {
   });
 });
 
-// === LEGENDAS REAIS (SRT / WebVTT / JSON) ===
-app.post('/api/legendas', limiterLegendas, (req, res) => {
-  const { scenes = [], sceneDurations = [] } = req.body || {};
-  if (!Array.isArray(scenes) || !scenes.length) {
-    return res.status(400).json({
-      sucesso: false,
-      mensagem: 'Envie pelo menos uma cena para gerar legendas.'
-    });
-  }
-  if (scenes.length > 200) {
-    return res.status(400).json({
-      sucesso: false,
-      mensagem: 'Limite máximo de 200 cenas por requisição.'
-    });
-  }
-
-  const resultado = gerarLegendasDasCenas(
-    scenes,
-    Array.isArray(sceneDurations) ? sceneDurations : []
-  );
-
-  return res.json({
-    sucesso: true,
-    ...resultado
-  });
-});
-
-// === EQUIPE DOS 12 AGENTES (ATLAS E ORQUESTRADOR) ===
-app.post('/api/direcao/planejar', limiterDirecao, (req, res) => {
-  const { scenes = [], estilo = 'cinematografico', maxSegundosPorSegmento = 30 } = req.body || {};
-  if (!Array.isArray(scenes) || !scenes.length) {
-    return res.status(400).json({ sucesso: false, mensagem: 'Informe ao menos uma cena para planejar.' });
-  }
-  const cenasDirigidas = planejarDirecaoCenas(scenes.slice(0, 50), { estilo }).map(c => ({
-    ...c,
-    cenario: construirCenarioPorDescricao(`${c.name || ''} ${c.description || ''}`)
-  }));
-  const planoSegmentos = planejarSegmentosRender({
-    scenes: cenasDirigidas,
-    sceneDurations: cenasDirigidas.map(c => c.durationInSeconds),
-    maxSegundosPorSegmento: Number(maxSegundosPorSegmento) || 30
-  });
-  return res.json({
-    sucesso: true,
-    totalCenas: cenasDirigidas.length,
-    scenes: cenasDirigidas,
-    planoSegmentos
-  });
-});
-
-app.get('/api/equipes', (req, res) => {
-  const conflitos = detectarConflitosArquivos(EQUIPES_OPERACAO);
-  return res.json({
-    sucesso: true,
-    total: EQUIPES_OPERACAO.length,
-    conflitos,
-    equipes: EQUIPES_OPERACAO
-  });
-});
-
-app.get('/api/departamentos', (req, res) => {
-  return res.json({
-    sucesso: true,
-    resumo: resumirDepartamentos(DEPARTAMENTOS_OPERACAO),
-    departamentos: DEPARTAMENTOS_OPERACAO
-  });
-});
-
-app.get('/api/diagnostico', (req, res) => {
-  return res.json(coletarDiagnosticoSistema({
-    renderWorkers: Number(process.env.RENDER_WORKERS) || 1,
-    quotaDiariaTotal: Number(process.env.RENDER_QUOTA_DAILY_TOTAL) || 60,
-    quotaDiaria3D: Number(process.env.RENDER_QUOTA_DAILY_3D) || 12
-  }));
-});
-
-app.post('/api/qualidade/auditar', limiterQualidade, (req, res) => {
-  const { scenes = [], sceneDurations = [], characters = [] } = req.body || {};
-  if (!Array.isArray(scenes) || !Array.isArray(sceneDurations) || !Array.isArray(characters)) {
-    return res.status(400).json({ sucesso: false, mensagem: 'Parâmetros inválidos: scenes, sceneDurations e characters devem ser arrays.' });
-  }
-  if (scenes.length > 200) {
-    return res.status(400).json({ sucesso: false, mensagem: 'Limite máximo de 200 cenas por auditoria.' });
-  }
-  return res.json({
-    sucesso: true,
-    ...auditarContinuidadeProjeto({ scenes, sceneDurations, characters })
-  });
-});
-
-app.get('/api/templates', (req, res) => {
-  return res.json({
-    sucesso: true,
-    templates: listarTemplates()
-  });
-});
-
-app.get('/api/recursos', (req, res) => {
-  const { q = '', categoria = '' } = req.query || {};
-  const itens = buscarRecursosCatalogo({ query: String(q), categoria: String(categoria) });
-  return res.json({
-    sucesso: true,
-    total: itens.length,
-    recursos: itens
-  });
-});
-
-app.get('/api/planos', (req, res) => {
-  const planos = listarPlanosFuturos();
-  return res.json({
-    sucesso: true,
-    cobrancaAtiva: false,
-    total: planos.length,
-    planos
-  });
-});
-
-app.get('/api/contratos-externos', (req, res) => {
-  const contratos = listarStatusRecursosExternos();
-  return res.json({
-    sucesso: true,
-    total: contratos.length,
-    contratos
-  });
-});
-
-app.get('/api/agentes', (req, res) => {
-  return res.json({
-    sucesso: true,
-    total: listarAgentesPublico().length,
-    agentes: listarAgentesPublico()
-  });
-});
-
-app.post('/api/agentes/plano', limiterPlanoAgentes, (req, res) => {
-  try {
-    const plano = planejarExecucaoAtlas(req.body || {});
-    return res.json({
-      sucesso: true,
-      plano
-    });
-  } catch (erro) {
-    return res.status(400).json({
-      sucesso: false,
-      mensagem: erro.message || 'Não foi possível montar o plano do Atlas.'
-    });
-  }
+// === ROTAS DE METADADOS, PLANEJAMENTO, DIAGNÓSTICO E QUALIDADE ===
+registerStudioMetaRoutes(app, {
+  limiterLegendas,
+  limiterDirecao,
+  limiterQualidade,
+  limiterPlanoAgentes
 });
 
 app.post('/api/agentes/executar', exigirUsuario, limiterAgentesExec, async (req, res) => {

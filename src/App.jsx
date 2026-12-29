@@ -12,9 +12,9 @@ import { FORMATOS_VIDEO, TIPOS_VIDEO, resolverFormatoVideo } from './videoTempla
 import { salvarRascunhoLocal, carregarRascunhoLocal } from './modules/library/autoSave.js';
 import { planejarSegmentosRender } from './modules/render/segmentPlanner.js';
 import { gerarLegendasSRT, gerarBlocosLegenda, validarVelocidadeLeitura } from './modules/subtitles/subtitleEngine.js';
-import { listarTemplates, aplicarTemplate } from './modules/templates/templateCatalog.js';
-import { buscarRecursosCatalogo } from './modules/library/assetCatalog.js';
-import { criarSerie, adicionarEpisodio, validarContinuidadeSerie } from './modules/series/seriesPlanner.js';
+import { criarSerie } from './modules/series/seriesPlanner.js';
+import { TemplatesCatalogPanel } from './features/studio/TemplatesCatalogPanel.jsx';
+import { SeriesPlannerPanel } from './features/studio/SeriesPlannerPanel.jsx';
 import {
   listarVideos,
   salvarVideo,
@@ -1397,48 +1397,18 @@ export default function App({ userId } = {}) {
         <section style={{ maxWidth: 650, margin: 'auto' }}>
           <h2>📖 Criador de histórias</h2>
 
-          <div style={{ margin: '10px 0 16px', padding: 12, borderRadius: 10, background: '#0d0d0d', border: '1px solid #262626' }}>
-            <div style={{ fontSize: 12, color: '#a3a3a3', marginBottom: 8 }}>Templates rápidos (editáveis, custo zero):</div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {listarTemplates().map(tpl => (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  className="ms-pill"
-                  onClick={() => {
-                    const aplicado = aplicarTemplate(tpl.id, personagens);
-                    setVideoType(aplicado.videoType);
-                    setAspectRatio(aplicado.aspectRatio);
-                    setCenas(aplicado.scenes);
-                    setSceneDurations(aplicado.sceneDurations);
-                    setMensagem(`Template "${aplicado.nome}" aplicado (${aplicado.scenes.length} cenas).`);
-                  }}
-                >
-                  {tpl.nome}
-                </button>
-              ))}
-            </div>
-            <input
-              type="search"
-              className="ms-input"
-              value={buscaRecurso}
-              onChange={e => setBuscaRecurso(e.target.value)}
-              placeholder="Buscar recursos (personagem, cor, template)..."
-              style={{ marginTop: 10 }}
-            />
-            {buscaRecurso.trim() && (
-              <div style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {buscarRecursosCatalogo({ query: buscaRecurso }).slice(0, 8).map(item => (
-                  <span key={item.id} className="ms-badge" title={item.descricao}>
-                    {item.categoria}: {item.nome}
-                  </span>
-                ))}
-                {buscarRecursosCatalogo({ query: buscaRecurso }).length === 0 && (
-                  <span style={{ fontSize: 12, color: '#a3a3a3' }}>Nenhum recurso encontrado.</span>
-                )}
-              </div>
-            )}
-          </div>
+          <TemplatesCatalogPanel
+            personagens={personagens}
+            buscaRecurso={buscaRecurso}
+            onChangeBuscaRecurso={setBuscaRecurso}
+            onApplyTemplate={aplicado => {
+              setVideoType(aplicado.videoType);
+              setAspectRatio(aplicado.aspectRatio);
+              setCenas(aplicado.scenes);
+              setSceneDurations(aplicado.sceneDurations);
+              setMensagem(`Template "${aplicado.nome}" aplicado (${aplicado.scenes.length} cenas).`);
+            }}
+          />
 
           <label>Qual é a história?</label>
           <textarea
@@ -1785,54 +1755,15 @@ export default function App({ userId } = {}) {
             </>
           )}
 
-          <details style={{ marginTop: 18, padding: 12, borderRadius: 10, background: '#0d0d0d', border: '1px solid #262626' }}>
-            <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>
-              📺 Planejador de série e episódios ({serieAtual.episodios.length} ep.)
-            </summary>
-            <div style={{ marginTop: 10, display: 'grid', gap: 8 }}>
-              <input
-                className="ms-input"
-                value={tituloEpisodio}
-                onChange={e => setTituloEpisodio(e.target.value)}
-                placeholder="Título do novo episódio..."
-              />
-              <button
-                type="button"
-                className="ms-btn ms-btn-secondary"
-                disabled={!cenas.length}
-                onClick={() => {
-                  const base = serieAtual.elencoRecorrente.length
-                    ? serieAtual
-                    : { ...serieAtual, elencoRecorrente: personagens.map(p => String(p.id)) };
-                  const proxima = adicionarEpisodio(base, {
-                    titulo: tituloEpisodio.trim() || `Episódio ${base.episodios.length + 1}`,
-                    scenes: cenas,
-                    personagensIds: personagens.map(p => String(p.id))
-                  });
-                  setSerieAtual(proxima);
-                  setTituloEpisodio('');
-                  setMensagem(`Episódio ${proxima.episodios[proxima.episodios.length - 1].codigo} adicionado ao planejamento local.`);
-                }}
-              >
-                Registrar cenas atuais como episódio
-              </button>
-              {serieAtual.episodios.length > 0 && (() => {
-                const val = validarContinuidadeSerie(serieAtual);
-                return (
-                  <div style={{ fontSize: 12, color: '#d4d4d8' }}>
-                    <div style={{ marginBottom: 4 }}>
-                      Continuidade: {val.consistente ? '✓ consistente' : `${val.alertas.length} alerta(s)`}
-                    </div>
-                    <ul style={{ margin: 0, paddingLeft: 18 }}>
-                      {serieAtual.episodios.map(ep => (
-                        <li key={ep.codigo}>{ep.codigo} — {ep.titulo} ({ep.totalCenas} cenas)</li>
-                      ))}
-                    </ul>
-                  </div>
-                );
-              })()}
-            </div>
-          </details>
+          <SeriesPlannerPanel
+            serieAtual={serieAtual}
+            tituloEpisodio={tituloEpisodio}
+            cenas={cenas}
+            personagens={personagens}
+            onChangeTituloEpisodio={setTituloEpisodio}
+            onUpdateSerie={setSerieAtual}
+            onNotify={setMensagem}
+          />
         </section>
       )}
 
