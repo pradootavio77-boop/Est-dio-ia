@@ -395,3 +395,85 @@ drop policy if exists "videos_finais_storage_insert_own" on storage.objects;
 drop policy if exists "videos_finais_storage_update_own" on storage.objects;
 drop policy if exists "videos_finais_storage_delete_own" on storage.objects;
 -- ============================================================================
+
+-- ============================================================================
+-- 7. COTAS DIÁRIAS POR USUÁRIO (server/quotaStore.js)
+-- Persistência idempotente de uso diário de renderizações (total e 3D).
+-- Escrita exclusiva do backend via service_role (RPC atômica).
+-- ============================================================================
+create table if not exists public.uso_cotas_diarias (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  dia date not null,
+  total_videos integer not null default 0 check (total_videos >= 0),
+  total_3d integer not null default 0 check (total_3d >= 0),
+  segundos_3d numeric not null default 0 check (segundos_3d >= 0),
+  atualizado_em timestamptz not null default now(),
+  primary key (user_id, dia)
+);
+
+create index if not exists idx_uso_cotas_diarias_dia
+  on public.uso_cotas_diarias (dia);
+
+drop trigger if exists trg_uso_cotas_diarias_atualizado_em on public.uso_cotas_diarias;
+create trigger trg_uso_cotas_diarias_atualizado_em
+before update on public.uso_cotas_diarias
+for each row execute function public.estudio_definir_atualizado_em();
+
+alter table public.uso_cotas_diarias enable row level security;
+
+drop policy if exists "uso_cotas_diarias_select_own" on public.uso_cotas_diarias;
+create policy "uso_cotas_diarias_select_own"
+  on public.uso_cotas_diarias for select
+  to authenticated
+  using (auth.uid() = user_id);
+
+-- Sem policies de escrita para anon/authenticated: somente service_role grava.
+drop policy if exists "uso_cotas_diarias_insert_own" on public.uso_cotas_diarias;
+drop policy if exists "uso_cotas_diarias_update_own" on public.uso_cotas_diarias;
+drop policy if exists "uso_cotas_diarias_delete_own" on public.uso_cotas_diarias;
+
+create or replace function public.incrementar_cota_diaria(
+  p_user_id uuid,
+  p_dia date,
+  p_usa_3d boolean,
+  p_duracao_segundos numeric
+)
+returns table (
+  total_videos integer,
+  total_3d integer,
+  segundos_3d numeric
+)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_duracao numeric := greatest(0, coalesce(p_duracao_segundos, 0));
+begin
+  if p_user_id is null or p_dia is null then
+    raise exception 'p_user_id e p_dia são obrigatórios';
+  end if;
+
+  return query
+  insert into public.uso_cotas_diarias (
+    user_id, dia, total_videos, total_3d, segundos_3d
+  ) values (
+    p_user_id,
+    p_dia,
+    1,
+    case when coalesce(p_usa_3d, false) then 1 else 0 end,
+    case when coalesce(p_usa_3d, false) then v_duracao else 0 end
+  )
+  on conflict (user_id, dia) do update set
+    total_videos = public.uso_cotas_diarias.total_videos + 1,
+    total_3d = public.uso_cotas_diarias.total_3d + case when coalesce(p_usa_3d, false) then 1 else 0 end,
+    segundos_3d = public.uso_cotas_diarias.segundos_3d + case when coalesce(p_usa_3d, false) then v_duracao else 0 end,
+    atualizado_em = now()
+  returning
+    public.uso_cotas_diarias.total_videos,
+    public.uso_cotas_diarias.total_3d,
+    public.uso_cotas_diarias.segundos_3d;
+end;
+$$;
+revoke all on function public.incrementar_cota_diaria(uuid, date, boolean, numeric) from public, anon, authenticated;
+grant execute on function public.incrementar_cota_diaria(uuid, date, boolean, numeric) to service_role;

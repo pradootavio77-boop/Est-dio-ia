@@ -50,7 +50,9 @@ import { listarPlanosFuturos } from './src/modules/saas/quotaPlans.js';
 import { planejarDirecaoCenas } from './src/modules/direction/directorEngine.js';
 import { construirCenarioPorDescricao } from './src/modules/worlds/worldBuilder.js';
 import { planejarSegmentosRender } from './src/modules/render/segmentPlanner.js';
-import { criarControladorCotaDiaria, estimarCapacidadeDiaria } from './server/queuePolicy.js';
+import { estimarCapacidadeDiaria } from './server/queuePolicy.js';
+import { createQuotaStore } from './server/quotaStore.js';
+import { criarRateLimiter, LIMITES_RATE_PADRAO, lerLimitePositivo } from './server/middleware/rateLimit.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -95,6 +97,54 @@ app.use(
   )
 );
 app.use(express.json({ limit: '20mb' }));
+
+// RATE LIMITERS POR ROTA (proteção contra abuso sem dependências externas)
+const RATE_WINDOW_MS = lerLimitePositivo(process.env.RATE_LIMIT_WINDOW_MS, 60_000);
+const limiterDirecao = criarRateLimiter({
+  nome: 'direcao_planejar',
+  max: lerLimitePositivo(process.env.RATE_LIMIT_DIRECAO_MAX, LIMITES_RATE_PADRAO.direcao.max),
+  windowMs: RATE_WINDOW_MS
+});
+const limiterQualidade = criarRateLimiter({
+  nome: 'qualidade_auditar',
+  max: lerLimitePositivo(process.env.RATE_LIMIT_QUALIDADE_MAX, LIMITES_RATE_PADRAO.qualidade.max),
+  windowMs: RATE_WINDOW_MS
+});
+const limiterLegendas = criarRateLimiter({
+  nome: 'legendas',
+  max: lerLimitePositivo(process.env.RATE_LIMIT_LEGENDAS_MAX, LIMITES_RATE_PADRAO.legendas.max),
+  windowMs: RATE_WINDOW_MS
+});
+const limiterPlanoAgentes = criarRateLimiter({
+  nome: 'agentes_plano',
+  max: lerLimitePositivo(process.env.RATE_LIMIT_PLANOS_MAX, LIMITES_RATE_PADRAO.planoAgentes.max),
+  windowMs: RATE_WINDOW_MS
+});
+const limiterRenderJobs = criarRateLimiter({
+  nome: 'render_jobs',
+  max: lerLimitePositivo(process.env.RATE_LIMIT_RENDER_MAX, LIMITES_RATE_PADRAO.renderJobs.max),
+  windowMs: RATE_WINDOW_MS
+});
+const limiterRenderSync = criarRateLimiter({
+  nome: 'render_sync',
+  max: lerLimitePositivo(process.env.RATE_LIMIT_RENDER_SYNC_MAX, LIMITES_RATE_PADRAO.renderSync.max),
+  windowMs: RATE_WINDOW_MS
+});
+const limiterAgentesExec = criarRateLimiter({
+  nome: 'agentes_executar',
+  max: lerLimitePositivo(process.env.RATE_LIMIT_AGENTES_MAX, LIMITES_RATE_PADRAO.agentesExec.max),
+  windowMs: RATE_WINDOW_MS
+});
+const limiterVoz = criarRateLimiter({
+  nome: 'voz',
+  max: lerLimitePositivo(process.env.RATE_LIMIT_VOZ_MAX, LIMITES_RATE_PADRAO.voz.max),
+  windowMs: RATE_WINDOW_MS
+});
+const limiterSonic = criarRateLimiter({
+  nome: 'sonic_gerar',
+  max: lerLimitePositivo(process.env.RATE_LIMIT_SONIC_MAX, LIMITES_RATE_PADRAO.sonic.max),
+  windowMs: RATE_WINDOW_MS
+});
 
 // SUPABASE ADMINISTRATIVO
 const supabaseAdmin =
@@ -1058,7 +1108,7 @@ app.get('/api/personagens', (req, res) => {
 });
 
 // GERAÇÃO DE VOZ
-app.post('/api/voz', exigirUsuarioMidia, async (req, res) => {
+app.post('/api/voz', exigirUsuarioMidia, limiterVoz, async (req, res) => {
   let nomeArquivoUpload = '';
   let nomeArquivoGerado = '';
   try {
@@ -1172,7 +1222,7 @@ app.post('/api/voz', exigirUsuarioMidia, async (req, res) => {
     });
   }
 });// GERAÇÃO DE VÍDEO
-app.post('/api/render', exigirUsuarioMidia, async (req, res) => {
+app.post('/api/render', exigirUsuarioMidia, limiterRenderSync, async (req, res) => {
   try {
     const opcoes = await prepararOpcoesRenderSeguras(req.body, req);
     const resultado = await renderVideo(opcoes, {
@@ -1204,19 +1254,32 @@ app.post('/api/render', exigirUsuarioMidia, async (req, res) => {
 });
 
 // === FILA ASSÍNCRONA DE RENDERIZAÇÃO E MÉTRICAS ===
-const cotaRenderDiaria = criarControladorCotaDiaria({
-  limiteDiarioTotal: Number(process.env.RENDER_QUOTA_DAILY_TOTAL) || 60,
-  limiteDiario3D: Number(process.env.RENDER_QUOTA_DAILY_3D) || 12
+const cotaRenderDiaria = createQuotaStore({
+  supabase: supabaseAdmin,
+  limites: {
+    limiteDiarioTotal: Number(process.env.RENDER_QUOTA_DAILY_TOTAL) || 60,
+    limiteDiario3D: Number(process.env.RENDER_QUOTA_DAILY_3D) || 12
+  }
 });
 
-app.post('/api/render/jobs', exigirUsuarioMidia, async (req, res) => {
+app.get('/api/cotas/me', exigirUsuario, async (req, res) => {
+  const resumo = await cotaRenderDiaria.obterResumo(req.usuarioId);
+  return res.json({
+    sucesso: true,
+    cota: resumo
+  });
+});
+
+app.post('/api/render/jobs', exigirUsuarioMidia, limiterRenderJobs, async (req, res) => {
   try {
     const opcoes = await prepararOpcoesRenderSeguras(req.body, req);
-    const checagemCota = cotaRenderDiaria.verificar({ userId: req.usuarioId || null, ...opcoes });
+    const checagemCota = await cotaRenderDiaria.verificar({ userId: req.usuarioId || null, ...opcoes });
     if (!checagemCota.permitido) {
       return res.status(429).json({
         sucesso: false,
-        mensagem: checagemCota.motivo
+        codigo: 'QUOTA_EXCEEDED',
+        mensagem: checagemCota.motivo,
+        cota: checagemCota
       });
     }
     const { job } = await enfileirarRender(
@@ -1228,12 +1291,17 @@ app.post('/api/render/jobs', exigirUsuarioMidia, async (req, res) => {
         onFinalize: finalizarRenderPersistente
       }
     );
-    cotaRenderDiaria.registrar({ userId: req.usuarioId || null, ...opcoes });
+    const registroCota = await cotaRenderDiaria.registrar({ userId: req.usuarioId || null, ...opcoes });
 
     return res.status(202).json({
       sucesso: true,
       mensagem: 'Renderização adicionada à fila.',
-      job
+      job,
+      cota: {
+        origem: registroCota.origem,
+        usadosHoje: registroCota.total,
+        usados3DHoje: registroCota.total3D
+      }
     });
   } catch (erro) {
     return res.status(erro.status || 500).json({
@@ -1304,12 +1372,18 @@ app.get('/api/render/metricas', (req, res) => {
 });
 
 // === LEGENDAS REAIS (SRT / WebVTT / JSON) ===
-app.post('/api/legendas', (req, res) => {
+app.post('/api/legendas', limiterLegendas, (req, res) => {
   const { scenes = [], sceneDurations = [] } = req.body || {};
   if (!Array.isArray(scenes) || !scenes.length) {
     return res.status(400).json({
       sucesso: false,
       mensagem: 'Envie pelo menos uma cena para gerar legendas.'
+    });
+  }
+  if (scenes.length > 200) {
+    return res.status(400).json({
+      sucesso: false,
+      mensagem: 'Limite máximo de 200 cenas por requisição.'
     });
   }
 
@@ -1325,7 +1399,7 @@ app.post('/api/legendas', (req, res) => {
 });
 
 // === EQUIPE DOS 12 AGENTES (ATLAS E ORQUESTRADOR) ===
-app.post('/api/direcao/planejar', (req, res) => {
+app.post('/api/direcao/planejar', limiterDirecao, (req, res) => {
   const { scenes = [], estilo = 'cinematografico', maxSegundosPorSegmento = 30 } = req.body || {};
   if (!Array.isArray(scenes) || !scenes.length) {
     return res.status(400).json({ sucesso: false, mensagem: 'Informe ao menos uma cena para planejar.' });
@@ -1373,8 +1447,14 @@ app.get('/api/diagnostico', (req, res) => {
   }));
 });
 
-app.post('/api/qualidade/auditar', (req, res) => {
+app.post('/api/qualidade/auditar', limiterQualidade, (req, res) => {
   const { scenes = [], sceneDurations = [], characters = [] } = req.body || {};
+  if (!Array.isArray(scenes) || !Array.isArray(sceneDurations) || !Array.isArray(characters)) {
+    return res.status(400).json({ sucesso: false, mensagem: 'Parâmetros inválidos: scenes, sceneDurations e characters devem ser arrays.' });
+  }
+  if (scenes.length > 200) {
+    return res.status(400).json({ sucesso: false, mensagem: 'Limite máximo de 200 cenas por auditoria.' });
+  }
   return res.json({
     sucesso: true,
     ...auditarContinuidadeProjeto({ scenes, sceneDurations, characters })
@@ -1425,7 +1505,7 @@ app.get('/api/agentes', (req, res) => {
   });
 });
 
-app.post('/api/agentes/plano', (req, res) => {
+app.post('/api/agentes/plano', limiterPlanoAgentes, (req, res) => {
   try {
     const plano = planejarExecucaoAtlas(req.body || {});
     return res.json({
@@ -1440,7 +1520,7 @@ app.post('/api/agentes/plano', (req, res) => {
   }
 });
 
-app.post('/api/agentes/executar', exigirUsuario, async (req, res) => {
+app.post('/api/agentes/executar', exigirUsuario, limiterAgentesExec, async (req, res) => {
   try {
     const body = req.body || {};
     const usarIA = Boolean(body.usarIA);
@@ -1582,7 +1662,7 @@ app.get('/api/sonic/provedores', (req, res) => {
   });
 });
 
-app.post('/api/sonic/gerar', exigirUsuarioMidia, async (req, res) => {
+app.post('/api/sonic/gerar', exigirUsuarioMidia, limiterSonic, async (req, res) => {
   try {
     const {
       genero = 'Aventura',
