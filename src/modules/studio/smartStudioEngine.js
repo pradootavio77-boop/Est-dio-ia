@@ -267,3 +267,63 @@ export function montarProducaoInteligente({
     prontoParaExportar
   };
 }
+
+/**
+ * Ciclo 9 — Regeneração seletiva de uma única cena sem alterar as demais.
+ */
+export function regenerarCenaSeletiva(producao, sceneIndex, ajustes = {}) {
+  if (!producao || !Array.isArray(producao.scenes) || !producao.scenes.length) {
+    throw new Error('Produção inválida para regeneração seletiva.');
+  }
+  const idx = Number(sceneIndex);
+  if (!Number.isInteger(idx) || idx < 0 || idx >= producao.scenes.length) {
+    throw new Error('Índice de cena fora do intervalo.');
+  }
+
+  const novasCenas = producao.scenes.map((cena, i) => {
+    if (i !== idx) return { ...cena };
+    const atualizada = { ...cena, ...ajustes };
+    return {
+      ...atualizada,
+      cenario: construirCenarioPorDescricao(`${atualizada.name || ''} ${atualizada.description || ''}`)
+    };
+  });
+
+  const atualizada = montarProducaoInteligente({
+    scenes: novasCenas,
+    estilo: producao.estilo,
+    videoType: producao.videoType,
+    aspectRatio: producao.aspectRatio
+  });
+
+  return {
+    ...atualizada,
+    cenaRegeneradaIndex: idx,
+    revisao: (Number(producao.revisao) || 1) + 1
+  };
+}
+
+export function gerarStoryboardProjeto(producao = {}) {
+  const cenas = Array.isArray(producao?.scenes) ? producao.scenes : [];
+  return cenas.map((cena, index) => ({
+    ordem: index + 1,
+    titulo: cena.name || `Cena ${index + 1}`,
+    ato: cena.ato || classificarAto(index, cenas.length),
+    descricaoVisual: cena.description || '',
+    fala: cena.dialogue || '',
+    cenario: cena.cenario || null,
+    duracaoSegundos: Number(producao.sceneDurations?.[index] ?? cena.durationInSeconds) || 5
+  }));
+}
+
+export function aprovarProducao(producao = {}, { aprovadoPor = 'usuario', observacoes = '' } = {}) {
+  return {
+    ...producao,
+    aprovacao: {
+      aprovado: true,
+      aprovadoPor: String(aprovadoPor || 'usuario'),
+      observacoes: String(observacoes || ''),
+      aprovadoEm: new Date().toISOString()
+    }
+  };
+}
