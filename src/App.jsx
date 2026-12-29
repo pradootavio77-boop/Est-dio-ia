@@ -4,8 +4,8 @@ const CharacterCreator = lazy(() => import('./CharacterCreator.jsx'));
 import Character2DRig from './Character2DRig.jsx';
 const EditorCenas = lazy(() => import('./EditorCenas.jsx'));
 import VideoComposition from './VideoComposition.jsx';
-import AIConnections from './AIConnections.jsx';
-import AgentsPanel from './AgentsPanel.jsx';
+const AIConnections = lazy(() => import('./AIConnections.jsx'));
+const AgentsPanel = lazy(() => import('./AgentsPanel.jsx'));
 import { supabase } from './supabase.js';
 import { generateStory } from './storyEngine.js';
 import { FORMATOS_VIDEO, TIPOS_VIDEO, resolverFormatoVideo } from './videoTemplates.js';
@@ -1207,10 +1207,15 @@ export default function App({ userId } = {}) {
         </div>
       )}
 
-      {aba === 'conexoes' && <AIConnections />}
+      {aba === 'conexoes' && (
+        <Suspense fallback={<div className="ms-card" style={{ padding: 20 }}>Carregando conexões de IA...</div>}>
+          <AIConnections />
+        </Suspense>
+      )}
 
       {aba === 'agentes' && (
-        <AgentsPanel
+        <Suspense fallback={<div className="ms-card" style={{ padding: 20 }}>Carregando equipe de IA...</div>}>
+          <AgentsPanel
           titulo={titulo}
           ideia={ideia}
           roteiroProprio={roteiroProprio}
@@ -1237,7 +1242,8 @@ export default function App({ userId } = {}) {
               setMensagem(`Direção da equipe aplicada (${res.scenes.length} cenas). Revise e gere a narração/trilha.`);
             }
           }}
-        />
+          />
+        </Suspense>
       )}
 
       {aba === 'inicio' && (

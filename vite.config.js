@@ -26,6 +26,18 @@ export default defineConfig(({ command, mode }) => {
               {
                 name: 'vendor-three',
                 test: /[\\/]node_modules[\\/]three[\\/]/
+              },
+              {
+                name: 'vendor-remotion',
+                test: /[\\/]node_modules[\\/](remotion|@remotion)[\\/]/
+              },
+              {
+                name: 'vendor-supabase',
+                test: /[\\/]node_modules[\\/]@supabase[\\/]/
+              },
+              {
+                name: 'vendor-react',
+                test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/
               }
             ]
           }
