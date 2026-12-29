@@ -18,6 +18,20 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     plugins: [react()],
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor-three',
+                test: /[\\/]node_modules[\\/]three[\\/]/
+              }
+            ]
+          }
+        }
+      }
+    },
     server: {
       host: '0.0.0.0',
       port: 5173
