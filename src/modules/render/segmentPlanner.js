@@ -41,3 +41,73 @@ export function planejarSegmentosRender({
     segmentos
   };
 }
+
+/**
+ * Cria um checkpoint imutável para retomada de renderização segmentada (ex.: vídeos 10+ min).
+ */
+export function criarCheckpointSegmentos(plano = { segmentos: [] }, concluidosMap = {}) {
+  const lista = Array.isArray(plano?.segmentos) ? plano.segmentos : [];
+  const itens = lista.map(seg => {
+    const info = concluidosMap?.[seg.index];
+    if (info && info.outputPath) {
+      return {
+        index: seg.index,
+        status: 'concluido',
+        outputPath: String(info.outputPath),
+        durationSec: seg.durationSec,
+        erro: null
+      };
+    }
+    return {
+      index: seg.index,
+      status: 'pendente',
+      outputPath: null,
+      durationSec: seg.durationSec,
+      erro: null
+    };
+  });
+
+  const concluidos = itens.filter(i => i.status === 'concluido').length;
+  return {
+    totalSegmentos: itens.length,
+    concluidos,
+    progressoPct: itens.length ? Math.round((concluidos / itens.length) * 100) : 0,
+    completo: itens.length > 0 && concluidos === itens.length,
+    itens
+  };
+}
+
+export function marcarSegmentoConcluido(checkpoint, index, outputPath) {
+  const itens = (checkpoint?.itens || []).map(item =>
+    item.index === index
+      ? { ...item, status: 'concluido', outputPath: String(outputPath), erro: null }
+      : item
+  );
+  const concluidos = itens.filter(i => i.status === 'concluido').length;
+  return {
+    totalSegmentos: itens.length,
+    concluidos,
+    progressoPct: itens.length ? Math.round((concluidos / itens.length) * 100) : 0,
+    completo: itens.length > 0 && concluidos === itens.length,
+    itens
+  };
+}
+
+export function obterSegmentosPendentes(checkpoint) {
+  return (checkpoint?.itens || []).filter(item => item.status !== 'concluido');
+}
+
+/**
+ * Gera conteúdo seguro para o concat demuxer do FFmpeg (`ffmpeg -f concat -safe 0`).
+ */
+export function gerarListaConcatFFmpeg(checkpoint) {
+  if (!checkpoint?.completo) {
+    throw new Error('Não é possível concatenar: existem segmentos pendentes.');
+  }
+  const escapar = caminho => String(caminho).replace(/'/g, "'\\''");
+  return checkpoint.itens
+    .slice()
+    .sort((a, b) => a.index - b.index)
+    .map(item => `file '${escapar(item.outputPath)}'`)
+    .join('\n') + '\n';
+}
