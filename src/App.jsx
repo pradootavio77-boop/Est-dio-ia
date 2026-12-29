@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { Player } from '@remotion/player';
-import CharacterCreator from './CharacterCreator.jsx';
+const CharacterCreator = lazy(() => import('./CharacterCreator.jsx'));
 import Character2DRig from './Character2DRig.jsx';
-import EditorCenas from './EditorCenas.jsx';
+const EditorCenas = lazy(() => import('./EditorCenas.jsx'));
 import VideoComposition from './VideoComposition.jsx';
 import AIConnections from './AIConnections.jsx';
 import AgentsPanel from './AgentsPanel.jsx';
@@ -17,6 +17,7 @@ import { TemplatesCatalogPanel } from './features/studio/TemplatesCatalogPanel.j
 import { SeriesPlannerPanel } from './features/studio/SeriesPlannerPanel.jsx';
 import { SmartStudioPanel } from './features/studio/SmartStudioPanel.jsx';
 import { ProductionQualityBar } from './features/studio/ProductionQualityBar.jsx';
+import { StudioDirectionPanel } from './features/studio/StudioDirectionPanel.jsx';
 import {
   listarVideos,
   salvarVideo,
@@ -1285,11 +1286,13 @@ export default function App({ userId } = {}) {
       )}
 
       {aba === 'criar' && (
-        <CharacterCreator
-          key={personagemEditando?.id || 'novo'}
-          initialCharacter={personagemEditando}
-          onSave={salvarPersonagem}
-        />
+        <Suspense fallback={<div className="ms-alert">Carregando criador de personagens...</div>}>
+          <CharacterCreator
+            key={personagemEditando?.id || 'novo'}
+            initialCharacter={personagemEditando}
+            onSave={salvarPersonagem}
+          />
+        </Suspense>
       )}
 
       {aba === 'personagens' && (
@@ -1375,13 +1378,15 @@ export default function App({ userId } = {}) {
               </button>
             </div>
           ) : (
-            <EditorCenas
-              cenas={cenas}
-              personagens={personagens}
-              onChange={atualizarCenasEditadas}
-              sceneDurations={sceneDurations}
-              onDurationsChange={atualizarDuracoesEditadas}
-            />
+            <Suspense fallback={<div className="ms-alert">Carregando editor de cenas...</div>}>
+              <EditorCenas
+                cenas={cenas}
+                personagens={personagens}
+                onChange={atualizarCenasEditadas}
+                sceneDurations={sceneDurations}
+                onDurationsChange={atualizarDuracoesEditadas}
+              />
+            </Suspense>
           )}
         </section>
       )}
@@ -1771,6 +1776,12 @@ export default function App({ userId } = {}) {
               setSceneDurations(plano.sceneDurations);
               setMensagem(`Produção inteligente aplicada (${plano.totalCenas} cenas, ${plano.duracaoTotalSegundos}s).`);
             }}
+            onNotify={setMensagem}
+          />
+
+          <StudioDirectionPanel
+            cenas={cenas}
+            onApplyPreset={atualizadas => atualizarCenasEditadas(atualizadas)}
             onNotify={setMensagem}
           />
 
