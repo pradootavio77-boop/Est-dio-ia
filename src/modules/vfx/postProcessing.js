@@ -44,3 +44,43 @@ export function gerarParticulasDeterministicas({
   }
   return lista;
 }
+
+export const PRESETS_LUT_FFMPEG = {
+  pb_estudio: 'hue=s=0,eq=contrast=1.12:brightness=0.02',
+  noir_dramatico: 'hue=s=0,eq=contrast=1.32:brightness=-0.08',
+  cinema_quente: 'eq=contrast=1.08:saturation=1.12,colorbalance=rs=0.08:bs=-0.06',
+  frio_scifi: 'eq=contrast=1.14:saturation=0.92,colorbalance=rs=-0.06:bs=0.10',
+  limpo: ''
+};
+
+export function montarFiltroChromaKeyFFmpeg({
+  corHex = '#00ff00',
+  similaridade = 0.28,
+  blend = 0.08
+} = {}) {
+  const limpo = String(corHex || '#00ff00').replace('#', '').trim();
+  const hexSeguro = /^[0-9a-fA-F]{6}$/.test(limpo) ? limpo.toLowerCase() : '00ff00';
+  const sim = Math.max(0.01, Math.min(1, Number(similaridade) || 0.28));
+  const bld = Math.max(0, Math.min(1, Number(blend) || 0.08));
+  return `colorkey=0x${hexSeguro}:${sim.toFixed(2)}:${bld.toFixed(2)}`;
+}
+
+export function montarCadeiaVfxFFmpeg({
+  presetId = 'limpo',
+  chromaKey = null,
+  desfoque = 0,
+  estabilizar = false,
+  vinheta = false
+} = {}) {
+  const filtros = [];
+  if (chromaKey && typeof chromaKey === 'object') {
+    filtros.push(montarFiltroChromaKeyFFmpeg(chromaKey));
+  }
+  const lut = PRESETS_LUT_FFMPEG[presetId] || '';
+  if (lut) filtros.push(lut);
+  const sigma = Math.max(0, Math.min(20, Number(desfoque) || 0));
+  if (sigma > 0) filtros.push(`gblur=sigma=${sigma.toFixed(1)}`);
+  if (estabilizar) filtros.push('deshake');
+  if (vinheta) filtros.push('vignette=PI/4');
+  return filtros.join(',');
+}
