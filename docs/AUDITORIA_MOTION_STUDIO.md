@@ -1,7 +1,7 @@
 # MOTION STUDIO — Auditoria e Evolução por Etapas
 
-Data: 2026-12-28  
-Branch: `motion-studio/evolucao` (baseada em `origin/integracao/estudio-ia` `ff78ac6` — **Draft PR #6 preservada**)  
+Data: 2026-12-28
+Branch: `motion-studio/evolucao` (baseada em `origin/integracao/estudio-ia` `ff78ac6` — **Draft PR #6 preservada**)
 Nenhum merge, deploy em produção, execução de SQL em produção ou uso de serviço pago foi feito.
 
 ---

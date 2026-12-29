@@ -1,6 +1,6 @@
 # Relatório da Operação Contínua — MOTION STUDIO
 
-**Branch:** `motion-studio/evolucao` (local — sem `push`, `merge`, `deploy`, SQL em produção ou APIs pagas)  
+**Branch:** `motion-studio/evolucao` (local — sem `push`, `merge`, `deploy`, SQL em produção ou APIs pagas)
 **Data:** 2026-12-28
 
 ## Commits locais consolidados

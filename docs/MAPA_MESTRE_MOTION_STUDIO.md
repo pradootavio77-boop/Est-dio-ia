@@ -1,6 +1,6 @@
 # Mapa Mestre — MOTION STUDIO
 
-**Branch ativa:** `motion-studio/evolucao`  
+**Branch ativa:** `motion-studio/evolucao`
 **Arquitetura:** React + Vite + Remotion (2D/3D WebGL `swangle`) + Express + Supabase (RLS/Storage) + FFmpeg.
 
 ## Mapa dos 30 Departamentos
