@@ -107,11 +107,14 @@ export function registerStudioMetaRoutes(app, {
   });
 
   app.get('/api/diagnostico', (_req, res) => {
-    return res.json(coletarDiagnosticoSistema({
-      renderWorkers: Number(process.env.RENDER_WORKERS) || 1,
-      quotaDiariaTotal: Number(process.env.RENDER_QUOTA_DAILY_TOTAL) || 60,
-      quotaDiaria3D: Number(process.env.RENDER_QUOTA_DAILY_3D) || 12
-    }));
+    return res.json({
+      ...coletarDiagnosticoSistema({
+        renderWorkers: Number(process.env.RENDER_WORKERS) || 1,
+        quotaDiariaTotal: Number(process.env.RENDER_QUOTA_DAILY_TOTAL) || 60,
+        quotaDiaria3D: Number(process.env.RENDER_QUOTA_DAILY_3D) || 12
+      }),
+      byokVaultConfigurado: Boolean(process.env.BYOK_VAULT_SECRET && process.env.BYOK_VAULT_SECRET.length >= 16)
+    });
   });
 
   app.post('/api/qualidade/auditar', limiterQualidade, (req, res) => {
