@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Player } from '@remotion/player';
-import { renderMediaOnWeb, canRenderMediaOnWeb } from '@remotion/web-renderer';
 import CharacterCreator from './CharacterCreator.jsx';
 import Character2DRig from './Character2DRig.jsx';
 import EditorCenas from './EditorCenas.jsx';
@@ -790,6 +789,7 @@ export default function App({ userId } = {}) {
     );
 
     try {
+      const { renderMediaOnWeb, canRenderMediaOnWeb } = await import('@remotion/web-renderer');
       const compatibilidade = await canRenderMediaOnWeb({
         container: 'mp4',
         videoCodec: 'h264',
