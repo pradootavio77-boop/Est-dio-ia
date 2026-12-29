@@ -653,3 +653,17 @@ Executado localmente na branch `motion-studio/evolucao` (**sem commit, push, mer
 - **Áudio contínuo confirmado em 5 janelas (v2):** `0–5 s = -24,4 dB`, `15–20 s = -23,2 dB`, `30–35 s = -23,0 dB`, `45–50 s = -23,0 dB`, `55–60 s = -23,3 dB`.
 - **Observação honesta:** os 7 segmentos individuais (`seg_1..seg_7` já gerados pelo Remotion com 2D + 3D WebGL + educativo + cinematográfico) foram remontados em CFR 30 fps com trilha musical Sonic WAV convertida para 48 kHz estéreo; os SFX separados não foram remixados neste arquivo e a narração EdgeTTS continua retornando `502` na rede desta VM (não simulada).
 - **Emendas verificadas (v2, todas sem quadros pretos):** `8,0 s` (`28,7 → 23,6 → 24,4`), `18,0 s` (`26,7 → 26,7 → 35,1`), `26,0 s` (`46,0 → 46,5 → 19,5`), `36,0 s` (`22,6 → 22,6 → 22,7`), `46,0 s` (`26,1 → 26,1 → 26,0`), `54,0 s` (`40,7 → 40,8 → 40,8`).
+
+---
+
+## 20. Preparação Completa do Staging — 2026-12-28
+
+Executada localmente na branch `motion-studio/evolucao` (sobre o commit local `22aa13e22bd3f2709c9728e753a552932a15d39c`), **sem commit, push, merge, deploy, SQL em produção ou contratação de serviços pagos**.
+
+- **Achados da auditoria:**
+  - `render.staging.yaml` apontava para `integracao/estudio-ia` (desatualizado) e não incluía as variáveis das Fases 3–5 (`RENDER_WORKERS`, `RENDER_QUOTA_DAILY_TOTAL`, `RENDER_QUOTA_DAILY_3D`, `PIPER_BIN`, `PIPER_MODEL`).
+  - `render.yaml` (`Opradodigital`, `main`) e `vercel.json` (apenas rewrite SPA) estão limpos e não foram alterados.
+  - `wrangler.example.jsonc` permanece inativo como template de referência.
+- **Alterações locais:** `render.staging.yaml`, `.env.example`, `tests/staging-config.test.js` (novo — 4 testes), `docs/AMBIENTE_TESTES_STAGING.md` e `STATUS_DO_PROJETO.md`.
+- **Status real de isolamento:** os arquivos do repositório estão **100% isolados da produção**, porém **o ambiente externo de staging ainda depende de configuração manual autorizada** (novo projeto Supabase gratuito exclusivo + criação do serviço `estudio-ia-staging` no Render + variáveis `VITE_*` de Preview na Vercel).
+- **Atenção de capacidade:** plano `free` (512 MB RAM) do Render valida APIs, auth, agentes, cotas e fallbacks; renders 1080p 3D WebGL (`gl: 'swangle'`) precisam de `>= 2 GB RAM`.

@@ -138,3 +138,32 @@ Este guia reúne as evidências coletadas em modo somente leitura e os passos se
 - Após criar `estudio-ia-staging` no painel do Render (plano `free`, sem custos), validar:
   `GET https://<staging>.onrender.com/api/status` → `versao: "2.1.0"`, `totalAgentes: 12`, `corsRestrito: true`, `runtime.ffmpegDisponivel: true`, `runtime.chromiumDisponivel: true`.
 - Lembrete: plano `free` (512 MB RAM, dorme por inatividade) é suficiente para validar status, auth, agentes e fila, mas pode ser limitado para renders 1080p longos. Não ativar plano pago sem autorização.
+
+---
+
+## Atualização — Preparação Staging para `motion-studio/evolucao` (2026-12-28)
+
+Alinhamento local do ambiente de staging à branch `motion-studio/evolucao` (commit base `22aa13e22bd3f2709c9728e753a552932a15d39c`), **sem push, merge, deploy, SQL em produção ou contratação de serviços pagos**.
+
+### 1. Problemas encontrados na auditoria
+- `render.staging.yaml` apontava para a branch antiga `integracao/estudio-ia` em vez de `motion-studio/evolucao`.
+- `render.staging.yaml` e `.env.example` não documentavam as variáveis novas das Fases 3–5 (`RENDER_WORKERS`, `RENDER_QUOTA_DAILY_TOTAL`, `RENDER_QUOTA_DAILY_3D`, `PIPER_BIN`, `PIPER_MODEL`).
+- `SUPABASE_VIDEO_BUCKET=videos-finais` coincide em nome com produção: **o isolamento real depende obrigatoriamente de criar um projeto Supabase separado (`estudio-ia-staging`)** e preencher `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` exclusivos.
+- O plano `free` do Render (512 MB RAM) é suficiente para validar `/api/status`, autenticação, agentes, fila, cotas e fallback de IA/TTS, mas **não garante renders 1080p 3D WebGL (`gl: 'swangle'`)** — que exigem >= 2 GB RAM (ou worker dedicado local/externo).
+
+### 2. Correções locais aplicadas
+- `render.staging.yaml`: atualizado para `branch: motion-studio/evolucao`, adicionadas `RENDER_WORKERS: "1"`, `RENDER_QUOTA_DAILY_TOTAL: "60"`, `RENDER_QUOTA_DAILY_3D: "12"` e `PIPER_BIN`/`PIPER_MODEL` opcionais (comentadas), preservando `sync: false` em todos os segredos e `render.yaml` (`Opradodigital`, `main`) intacto.
+- `.env.example`: documentadas as mesmas variáveis das Fases 3–5 (sem valores reais).
+- `tests/staging-config.test.js`: 4 testes automatizados validando isolamento entre `render.staging.yaml` e `render.yaml`, ausência de segredos/URLs de produção, `Dockerfile`, `vercel.json` e `.env.example`.
+
+### 3. Variáveis necessárias no staging (sem valores secretos)
+- **Render staging (`estudio-ia-staging`):** `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AI_ENCRYPTION`, `ALLOWED_ORIGINS` (URL exata do Preview Vercel), `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLIC`, `VITE_VOICE_API_URL` (URL do próprio `estudio-ia-staging`), `RENDER_WORKERS`, `RENDER_QUOTA_DAILY_TOTAL`, `RENDER_QUOTA_DAILY_3D` e opcionais `OLLAMA_BASE_URL`, `OLLAMA_DEFAULT_MODEL`, `PIPER_BIN`, `PIPER_MODEL`.
+- **Vercel Preview (staging):** somente públicas — `VITE_SUPABASE_URL` (staging), `VITE_SUPABASE_PUBLIC` (anon key de staging) e `VITE_VOICE_API_URL` (`https://<estudio-ia-staging>.onrender.com`). **Nunca colocar `SUPABASE_SERVICE_ROLE_KEY` ou `AI_ENCRYPTION` na Vercel.**
+
+### 4. Como publicar o staging futuramente (quando autorizado)
+1. Criar projeto gratuito separado `estudio-ia-staging` no Supabase e aplicar `supabase/schema.sql` **apenas nesse projeto**.
+2. Autorizar `git push` da branch `motion-studio/evolucao` para o GitHub.
+3. Criar o serviço Web Service `estudio-ia-staging` no Render apontando para `render.staging.yaml` (branch `motion-studio/evolucao`, plano `free`) e preencher as variáveis `sync: false`.
+4. Limpar projetos duplicados na Vercel (manter 1 principal) e configurar as 3 variáveis `VITE_*` apenas no escopo **Preview**.
+5. Validar `GET /api/status` (`versao: "2.1.0"`, `runtime.ffmpegDisponivel: true`, `runtime.chromiumDisponivel: true`, `corsRestrito: true`), login com duas contas de teste, RLS, EdgeTTS PT-BR, fallback IA/TTS e exclusão na biblioteca.
+6. Manter o Worker Cloudflare `pradodigital` desconectado/inativo até que seja autorizada a correção com Build Variables.
