@@ -19,7 +19,11 @@ import { listarPlanosFuturos } from '../../src/modules/saas/quotaPlans.js';
 import { planejarDirecaoCenas } from '../../src/modules/direction/directorEngine.js';
 import { construirCenarioPorDescricao } from '../../src/modules/worlds/worldBuilder.js';
 import { planejarSegmentosRender } from '../../src/modules/render/segmentPlanner.js';
-import { montarProducaoInteligente } from '../../src/modules/studio/smartStudioEngine.js';
+import { montarProducaoInteligente, regenerarCenaSeletiva, gerarStoryboardProjeto } from '../../src/modules/studio/smartStudioEngine.js';
+import { EXPRESSOES_FACIAIS_PRO, BIBLIOTECA_POSES } from '../../src/modules/characters/characterRigSpec.js';
+import { buscarMundosBiblioteca } from '../../src/modules/worlds/worldLibrary.js';
+import { MOVIMENTOS_CAMERA, PRESETS_LENTE } from '../../src/modules/direction/cinematography.js';
+import { TRANSICOES_DISPONIVEIS } from '../../src/modules/vfx/transitions.js';
 import { diagnosticarProvedoresTts } from '../ttsService.js';
 import { PRESETS_EMOCAO_VOZ } from '../../src/modules/audio/audioMixer.js';
 
@@ -223,6 +227,60 @@ export function registerStudioMetaRoutes(app, {
         mensagem: erro.message || 'Não foi possível montar a produção inteligente.'
       });
     }
+  });
+
+  app.post('/api/estudio/regenerar-cena', limiterDirecao, (req, res) => {
+    try {
+      const { producao, sceneIndex, ajustes = {} } = req.body || {};
+      const atualizada = regenerarCenaSeletiva(producao, Number(sceneIndex), ajustes);
+      return res.json({
+        sucesso: true,
+        storyboard: gerarStoryboardProjeto(atualizada),
+        ...atualizada
+      });
+    } catch (erro) {
+      return res.status(400).json({
+        sucesso: false,
+        mensagem: erro.message || 'Não foi possível regenerar a cena.'
+      });
+    }
+  });
+
+  app.get('/api/personagens/rig-presets', (_req, res) => {
+    return res.json({
+      sucesso: true,
+      expressoes: Object.values(EXPRESSOES_FACIAIS_PRO),
+      poses: BIBLIOTECA_POSES
+    });
+  });
+
+  app.get('/api/mundos', (req, res) => {
+    const { categoria = '', ambiente = '', q = '' } = req.query || {};
+    const mundos = buscarMundosBiblioteca({
+      categoria: String(categoria),
+      ambiente: String(ambiente),
+      query: String(q)
+    });
+    return res.json({
+      sucesso: true,
+      total: mundos.length,
+      mundos
+    });
+  });
+
+  app.get('/api/cinematografia/presets', (_req, res) => {
+    return res.json({
+      sucesso: true,
+      movimentos: Object.values(MOVIMENTOS_CAMERA),
+      lentes: Object.values(PRESETS_LENTE)
+    });
+  });
+
+  app.get('/api/vfx/transicoes', (_req, res) => {
+    return res.json({
+      sucesso: true,
+      transicoes: TRANSICOES_DISPONIVEIS
+    });
   });
 
   app.post('/api/agentes/plano', limiterPlanoAgentes, (req, res) => {
