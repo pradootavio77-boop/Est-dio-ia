@@ -11,7 +11,7 @@ import { generateStory } from './storyEngine.js';
 import { FORMATOS_VIDEO, TIPOS_VIDEO, resolverFormatoVideo } from './videoTemplates.js';
 import { salvarRascunhoLocal, carregarRascunhoLocal } from './modules/library/autoSave.js';
 import { planejarSegmentosRender } from './modules/render/segmentPlanner.js';
-import { gerarLegendasSRT } from './modules/subtitles/subtitleEngine.js';
+import { gerarLegendasSRT, gerarBlocosLegenda, validarVelocidadeLeitura } from './modules/subtitles/subtitleEngine.js';
 import { listarTemplates, aplicarTemplate } from './modules/templates/templateCatalog.js';
 import { buscarRecursosCatalogo } from './modules/library/assetCatalog.js';
 import { criarSerie, adicionarEpisodio, validarContinuidadeSerie } from './modules/series/seriesPlanner.js';
@@ -1900,9 +1900,14 @@ export default function App({ userId } = {}) {
                   scenes: cenas,
                   sceneDurations
                 });
+                const blocosLeg = gerarBlocosLegenda({ scenes: cenas, sceneDurations, characters: personagens });
+                const acessibilidade = validarVelocidadeLeitura(blocosLeg, 20);
                 return (
                   <div className="ms-help" style={{ marginTop: 10 }}>
                     Plano de render: {plano.totalSegmentos} segmento(s) • {plano.totalSegundos.toFixed(1)}s{plano.tem3D ? ' • inclui 3D WebGL (swangle)' : ' • 2D rápido'}
+                    {blocosLeg.length > 0 && (
+                      <> • Legendas: {acessibilidade.acessivel ? '✓ ritmo confortável' : `${acessibilidade.alertas.length} trecho(s) rápido(s) (>20 cps)`}</>
+                    )}
                   </div>
                 );
               })()}

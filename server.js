@@ -46,6 +46,7 @@ import { auditarContinuidadeProjeto } from './src/modules/quality/continuityChec
 import { listarTemplates } from './src/modules/templates/templateCatalog.js';
 import { buscarRecursosCatalogo } from './src/modules/library/assetCatalog.js';
 import { listarStatusRecursosExternos } from './src/modules/contracts/externalContracts.js';
+import { listarPlanosFuturos } from './src/modules/saas/quotaPlans.js';
 import { planejarDirecaoCenas } from './src/modules/direction/directorEngine.js';
 import { construirCenarioPorDescricao } from './src/modules/worlds/worldBuilder.js';
 import { planejarSegmentosRender } from './src/modules/render/segmentPlanner.js';
@@ -1394,6 +1395,16 @@ app.get('/api/recursos', (req, res) => {
     sucesso: true,
     total: itens.length,
     recursos: itens
+  });
+});
+
+app.get('/api/planos', (req, res) => {
+  const planos = listarPlanosFuturos();
+  return res.json({
+    sucesso: true,
+    cobrancaAtiva: false,
+    total: planos.length,
+    planos
   });
 });
 

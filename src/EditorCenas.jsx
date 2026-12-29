@@ -13,7 +13,9 @@ import {
   criarHistoricoTimeline,
   aplicarAcaoTimeline,
   desfazerTimeline,
-  refazerTimeline
+  refazerTimeline,
+  dividirClipeNoTempo,
+  ajustarVelocidadeClipe
 } from './modules/editor/timelineEngine.js';
 import { planejarDirecaoCenas } from './modules/direction/directorEngine.js';
 import { auditarContinuidadeProjeto } from './modules/quality/continuityChecker.js';
@@ -185,6 +187,59 @@ export default function EditorCenas({
     }
   }
 
+  function dividirCenaAoMeio(indice) {
+    const duracoes = duracoesAlinhadas();
+    const durAtual = duracoes[indice];
+    if (durAtual < 2) return;
+    const cena = cenas[indice];
+    const idBase = cena.id || `cena-${indice + 1}`;
+    const clipes = [{ id: idBase, start: 0, duration: durAtual }];
+    const [parteA, parteB] = dividirClipeNoTempo(clipes, idBase, durAtual / 2);
+    if (!parteB) return;
+
+    const novasCenas = [
+      ...cenas.slice(0, indice),
+      { ...cena, id: parteA.id, name: `${cena.name || `Cena ${indice + 1}`} (A)`, durationInSeconds: parteA.duration },
+      { ...cena, id: parteB.id, name: `${cena.name || `Cena ${indice + 1}`} (B)`, durationInSeconds: parteB.duration },
+      ...cenas.slice(indice + 1)
+    ];
+    const novasDuracoes = [
+      ...duracoes.slice(0, indice),
+      limitarDuracao(parteA.duration, DURACAO_PADRAO_CENA),
+      limitarDuracao(parteB.duration, DURACAO_PADRAO_CENA),
+      ...duracoes.slice(indice + 1)
+    ];
+    setHistorico(prev => aplicarAcaoTimeline(
+      prev.presente.clips.length === cenas.length ? prev : criarHistoricoTimeline({ clips: cenas }),
+      { clips: novasCenas }
+    ));
+    onChange(novasCenas);
+    if (onDurationsChange) onDurationsChange(novasDuracoes);
+  }
+
+  function alterarVelocidadeCena(indice, velocidade) {
+    const duracoes = duracoesAlinhadas();
+    const cena = cenas[indice];
+    const idBase = cena.id || `cena-${indice + 1}`;
+    const [ajustado] = ajustarVelocidadeClipe(
+      [{ id: idBase, duration: duracoes[indice], originalDuration: cena.originalDuration ?? duracoes[indice] }],
+      idBase,
+      velocidade
+    );
+    const novasCenas = cenas.map((c, i) => (
+      i === indice
+        ? { ...c, speed: ajustado.speed, originalDuration: ajustado.originalDuration, durationInSeconds: ajustado.duration }
+        : c
+    ));
+    const novasDuracoes = duracoes.map((d, i) => (i === indice ? limitarDuracao(ajustado.duration, DURACAO_PADRAO_CENA) : d));
+    setHistorico(prev => aplicarAcaoTimeline(
+      prev.presente.clips.length === cenas.length ? prev : criarHistoricoTimeline({ clips: cenas }),
+      { clips: novasCenas }
+    ));
+    onChange(novasCenas);
+    if (onDurationsChange) onDurationsChange(novasDuracoes);
+  }
+
   function alterarDuracao(indice, valor) {
     if (!onDurationsChange) return;
     const novasDuracoes = duracoesAlinhadas();
@@ -273,6 +328,18 @@ export default function EditorCenas({
               <div style={{ display: 'flex', gap: 6 }}>
                 <button type="button" className="ms-pill" disabled={indice === 0} onClick={() => moverCena(indice, -1)}>↑</button>
                 <button type="button" className="ms-pill" disabled={indice === cenas.length - 1} onClick={() => moverCena(indice, 1)}>↓</button>
+                <select
+                  className="ms-pill"
+                  title="Velocidade da cena"
+                  value={cena.speed || 1}
+                  onChange={e => alterarVelocidadeCena(indice, Number(e.target.value))}
+                >
+                  <option value={0.5}>0.5x</option>
+                  <option value={1}>1x</option>
+                  <option value={1.5}>1.5x</option>
+                  <option value={2}>2x</option>
+                </select>
+                <button type="button" className="ms-pill" title="Dividir cena em duas partes iguais" onClick={() => dividirCenaAoMeio(indice)}>✂ Dividir</button>
                 <button type="button" className="ms-pill" style={{ color: '#fca5a5', borderColor: 'rgba(239,68,68,0.4)' }} onClick={() => excluirCena(indice)}>Excluir</button>
               </div>
             </div>
