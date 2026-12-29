@@ -16,6 +16,7 @@ import { criarSerie } from './modules/series/seriesPlanner.js';
 import { TemplatesCatalogPanel } from './features/studio/TemplatesCatalogPanel.jsx';
 import { SeriesPlannerPanel } from './features/studio/SeriesPlannerPanel.jsx';
 import { SmartStudioPanel } from './features/studio/SmartStudioPanel.jsx';
+import { ProductionQualityBar } from './features/studio/ProductionQualityBar.jsx';
 import {
   listarVideos,
   salvarVideo,
@@ -1787,6 +1788,7 @@ export default function App({ userId } = {}) {
 
       {aba === 'previa' && (
         <section className="ms-section" style={{ maxWidth: 1000, margin: 'auto' }}>
+          <ProductionQualityBar cenas={cenas} sceneDurations={sceneDurations} personagens={personagens} />
           <div className="ms-page-head">
             <div>
               <span className="ms-eyebrow">Monitor</span>

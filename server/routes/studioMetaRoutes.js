@@ -27,6 +27,8 @@ import { TRANSICOES_DISPONIVEIS } from '../../src/modules/vfx/transitions.js';
 import { avaliarScoreQualidadeFinal, gerarArcoDramatico, sugerirIluminacaoPorHumor } from '../../src/modules/studio/cinemaPipeline.js';
 import { exportarLegendasVtt } from '../../src/modules/editor/proEditorOps.js';
 import { calcularSaudeOperacional } from '../../src/modules/saas/platformOps.js';
+import { MAPA_ARQUITETURA, resumirMapaArquitetura } from '../../src/modules/studio/systemRegistry.js';
+import { avaliarMetaCapacidadeDiaria } from '../capacityEvaluator.js';
 import { diagnosticarProvedoresTts } from '../ttsService.js';
 import { PRESETS_EMOCAO_VOZ } from '../../src/modules/audio/audioMixer.js';
 
@@ -314,6 +316,23 @@ export function registerStudioMetaRoutes(app, {
       latenciaMediaMs: Number(req.query?.latenciaMs) || 0
     });
     return res.json({ sucesso: true, ...saude });
+  });
+
+  app.get('/api/arquitetura/mapa', (_req, res) => {
+    return res.json({
+      sucesso: true,
+      resumo: resumirMapaArquitetura(),
+      dominios: MAPA_ARQUITETURA
+    });
+  });
+
+  app.get('/api/capacidade/avaliar', (req, res) => {
+    const avaliacao = avaliarMetaCapacidadeDiaria({
+      workers: Number(req.query?.workers) || Number(process.env.RENDER_WORKERS) || 2,
+      curtosPorDia: Number(req.query?.curtos) || 60,
+      longosPorDia: Number(req.query?.longos) || 7
+    });
+    return res.json({ sucesso: true, ...avaliacao });
   });
 
   app.post('/api/agentes/plano', limiterPlanoAgentes, (req, res) => {
