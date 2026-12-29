@@ -723,3 +723,14 @@ Continuação local na branch `motion-studio/evolucao` (**sem commit, push, merg
   - `src/EditorCenas.jsx`: botão **Auto-dirigir cenas** (`directorEngine.js`) integrado ao histórico imutável de **Desfazer / Refazer**.
   - `src/CharacterCreator.jsx`: prévia local do prompt de consistência (`promptBuilder.js`) dentro da seção opcional do Gemini.
 - **Ciclo 12:** `planejarSegmentosRender` (`segmentPlanner.js`) exibindo resumo de segmentos, duração total e detecção de 3D WebGL (`swangle`) na aba de prévia de `src/App.jsx`.
+
+---
+
+## 24. Operação Contínua — Ciclos 13 a 16 (2026-12-28)
+
+Evolução contínua local na branch `motion-studio/evolucao` (**sem push, merge, deploy, SQL em produção ou APIs pagas**):
+
+- **Ciclo 13 (`14b3199`):** expansão de `server/teamCoordinator.js` para **30 departamentos** (0 conflitos), novos módulos de qualidade (`continuityChecker.js`), legendas SRT (`subtitleEngine.js`), séries (`seriesPlanner.js`), templates (`templateCatalog.js`) e diagnóstico sem segredos (`server/diagnostics.js`), mais rotas `/api/departamentos`, `/api/diagnostico`, `/api/qualidade/auditar` e `/api/templates`.
+- **Ciclo 14 (Dept 20):** botões de **templates editáveis de 1 clique** na aba **Roteiro & Cenas** de `src/App.jsx`.
+- **Ciclo 15 (Depts 8 e 18):** `src/modules/visuals/referenceValidator.js` (validador de referências visuais base64) e `src/modules/library/assetCatalog.js` (catálogo pesquisável de personagens, cores e templates) exposto em `GET /api/recursos`.
+- **Ciclo 16 (transparência externa):** `src/modules/contracts/externalContracts.js` exposto em `GET /api/contratos-externos`, declarando explicitamente `disponivel: false` com motivo para recursos dependentes de serviços/hardware externos.

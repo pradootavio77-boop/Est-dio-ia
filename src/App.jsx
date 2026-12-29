@@ -13,6 +13,7 @@ import { FORMATOS_VIDEO, TIPOS_VIDEO, resolverFormatoVideo } from './videoTempla
 import { salvarRascunhoLocal, carregarRascunhoLocal } from './modules/library/autoSave.js';
 import { planejarSegmentosRender } from './modules/render/segmentPlanner.js';
 import { gerarLegendasSRT } from './modules/subtitles/subtitleEngine.js';
+import { listarTemplates, aplicarTemplate } from './modules/templates/templateCatalog.js';
 import {
   listarVideos,
   salvarVideo,
@@ -1390,6 +1391,29 @@ export default function App({ userId } = {}) {
       {aba === 'projeto' && (
         <section style={{ maxWidth: 650, margin: 'auto' }}>
           <h2>📖 Criador de histórias</h2>
+
+          <div style={{ margin: '10px 0 16px', padding: 12, borderRadius: 10, background: '#0d0d0d', border: '1px solid #262626' }}>
+            <div style={{ fontSize: 12, color: '#a3a3a3', marginBottom: 8 }}>Templates rápidos (editáveis, custo zero):</div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {listarTemplates().map(tpl => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  className="ms-pill"
+                  onClick={() => {
+                    const aplicado = aplicarTemplate(tpl.id, personagens);
+                    setVideoType(aplicado.videoType);
+                    setAspectRatio(aplicado.aspectRatio);
+                    setCenas(aplicado.scenes);
+                    setSceneDurations(aplicado.sceneDurations);
+                    setMensagem(`Template "${aplicado.nome}" aplicado (${aplicado.scenes.length} cenas).`);
+                  }}
+                >
+                  {tpl.nome}
+                </button>
+              ))}
+            </div>
+          </div>
 
           <label>Qual é a história?</label>
           <textarea

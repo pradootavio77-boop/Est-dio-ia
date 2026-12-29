@@ -27,3 +27,10 @@
 ## Próxima tarefa automática
 1. Conectar o catálogo de `templateCatalog.js` (Dept 20) na interface de criação rápida (`src/App.jsx`) e o `seriesPlanner.js` (Dept 21) no painel de projetos.
 2. Implementar contrato/adaptador local para validação de referências visuais (Dept 8) e biblioteca pesquisável de assets/presets (Dept 18).
+
+## Ciclos 14–16
+- **Templates na UI (Dept 20):** `src/App.jsx` aplica templates editáveis em 1 clique (`shorts_impacto`, `educativo_yt`, `documentario_noir`).
+- **Referências visuais (Dept 8):** `src/modules/visuals/referenceValidator.js`.
+- **Biblioteca unificada (Dept 18):** `src/modules/library/assetCatalog.js` + `GET /api/recursos`.
+- **Contratos externos honestos:** `src/modules/contracts/externalContracts.js` + `GET /api/contratos-externos`.
+- **Testes:** `tests/cycles-14-16.test.js`.

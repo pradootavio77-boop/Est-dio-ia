@@ -44,6 +44,8 @@ import { EQUIPES_OPERACAO, DEPARTAMENTOS_OPERACAO, detectarConflitosArquivos, re
 import { coletarDiagnosticoSistema } from './server/diagnostics.js';
 import { auditarContinuidadeProjeto } from './src/modules/quality/continuityChecker.js';
 import { listarTemplates } from './src/modules/templates/templateCatalog.js';
+import { buscarRecursosCatalogo } from './src/modules/library/assetCatalog.js';
+import { listarStatusRecursosExternos } from './src/modules/contracts/externalContracts.js';
 import { planejarDirecaoCenas } from './src/modules/direction/directorEngine.js';
 import { construirCenarioPorDescricao } from './src/modules/worlds/worldBuilder.js';
 import { planejarSegmentosRender } from './src/modules/render/segmentPlanner.js';
@@ -1382,6 +1384,25 @@ app.get('/api/templates', (req, res) => {
   return res.json({
     sucesso: true,
     templates: listarTemplates()
+  });
+});
+
+app.get('/api/recursos', (req, res) => {
+  const { q = '', categoria = '' } = req.query || {};
+  const itens = buscarRecursosCatalogo({ query: String(q), categoria: String(categoria) });
+  return res.json({
+    sucesso: true,
+    total: itens.length,
+    recursos: itens
+  });
+});
+
+app.get('/api/contratos-externos', (req, res) => {
+  const contratos = listarStatusRecursosExternos();
+  return res.json({
+    sucesso: true,
+    total: contratos.length,
+    contratos
   });
 });
 
