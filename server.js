@@ -40,7 +40,10 @@ import {
 import { gerarLegendasDasCenas } from './agents/subtitles.js';
 import { listarProvedoresSonic, gerarPacoteSonic } from './server/sonicService.js';
 import { gerarNarracaoComFallback } from './server/ttsService.js';
-import { EQUIPES_OPERACAO, detectarConflitosArquivos } from './server/teamCoordinator.js';
+import { EQUIPES_OPERACAO, DEPARTAMENTOS_OPERACAO, detectarConflitosArquivos, resumirDepartamentos } from './server/teamCoordinator.js';
+import { coletarDiagnosticoSistema } from './server/diagnostics.js';
+import { auditarContinuidadeProjeto } from './src/modules/quality/continuityChecker.js';
+import { listarTemplates } from './src/modules/templates/templateCatalog.js';
 import { planejarDirecaoCenas } from './src/modules/direction/directorEngine.js';
 import { construirCenarioPorDescricao } from './src/modules/worlds/worldBuilder.js';
 import { planejarSegmentosRender } from './src/modules/render/segmentPlanner.js';
@@ -1348,6 +1351,37 @@ app.get('/api/equipes', (req, res) => {
     total: EQUIPES_OPERACAO.length,
     conflitos,
     equipes: EQUIPES_OPERACAO
+  });
+});
+
+app.get('/api/departamentos', (req, res) => {
+  return res.json({
+    sucesso: true,
+    resumo: resumirDepartamentos(DEPARTAMENTOS_OPERACAO),
+    departamentos: DEPARTAMENTOS_OPERACAO
+  });
+});
+
+app.get('/api/diagnostico', (req, res) => {
+  return res.json(coletarDiagnosticoSistema({
+    renderWorkers: Number(process.env.RENDER_WORKERS) || 1,
+    quotaDiariaTotal: Number(process.env.RENDER_QUOTA_DAILY_TOTAL) || 60,
+    quotaDiaria3D: Number(process.env.RENDER_QUOTA_DAILY_3D) || 12
+  }));
+});
+
+app.post('/api/qualidade/auditar', (req, res) => {
+  const { scenes = [], sceneDurations = [], characters = [] } = req.body || {};
+  return res.json({
+    sucesso: true,
+    ...auditarContinuidadeProjeto({ scenes, sceneDurations, characters })
+  });
+});
+
+app.get('/api/templates', (req, res) => {
+  return res.json({
+    sucesso: true,
+    templates: listarTemplates()
   });
 });
 

@@ -16,6 +16,7 @@ import {
   refazerTimeline
 } from './modules/editor/timelineEngine.js';
 import { planejarDirecaoCenas } from './modules/direction/directorEngine.js';
+import { auditarContinuidadeProjeto } from './modules/quality/continuityChecker.js';
 
 export default function EditorCenas({
   cenas = [],
@@ -192,6 +193,11 @@ export default function EditorCenas({
   }
 
   const duracaoTotal = duracoesAlinhadas().reduce((a, b) => a + b, 0);
+  const auditoria = auditarContinuidadeProjeto({
+    scenes: cenas,
+    sceneDurations: duracoesAlinhadas(),
+    characters: personagens
+  });
 
   return (
     <section className="ms-section" style={{ maxWidth: 920, margin: '0 auto' }}>
@@ -230,8 +236,26 @@ export default function EditorCenas({
             </button>
           </div>
         </div>
-        <div className="ms-badge">{cenas.length} cena(s) • {duracaoTotal.toFixed(1)}s</div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div className="ms-badge">{cenas.length} cena(s) • {duracaoTotal.toFixed(1)}s</div>
+          <div className="ms-badge" title="Auditoria local de continuidade e ritmo">
+            Qualidade: {auditoria.score}/100
+          </div>
+        </div>
       </div>
+
+      {auditoria.alertas.length > 0 && (
+        <div className="ms-card" style={{ marginBottom: 14, borderColor: auditoria.resumo.erros > 0 ? 'rgba(239,68,68,0.45)' : 'rgba(250,204,21,0.35)' }}>
+          <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6 }}>
+            Auditoria de continuidade ({auditoria.resumo.erros} erro(s), {auditoria.resumo.avisos} aviso(s))
+          </div>
+          <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: '#d4d4d8', display: 'grid', gap: 4 }}>
+            {auditoria.alertas.slice(0, 6).map((a, idx) => (
+              <li key={idx}>{a.mensagem}</li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {cenas.map((cena, indice) => {
         const idsCena = Array.isArray(cena.characterIds) && cena.characterIds.length

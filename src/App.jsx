@@ -12,6 +12,7 @@ import { generateStory } from './storyEngine.js';
 import { FORMATOS_VIDEO, TIPOS_VIDEO, resolverFormatoVideo } from './videoTemplates.js';
 import { salvarRascunhoLocal, carregarRascunhoLocal } from './modules/library/autoSave.js';
 import { planejarSegmentosRender } from './modules/render/segmentPlanner.js';
+import { gerarLegendasSRT } from './modules/subtitles/subtitleEngine.js';
 import {
   listarVideos,
   salvarVideo,
@@ -974,7 +975,19 @@ export default function App({ userId } = {}) {
     }
 
     if (!VOICE_API_URL) {
-      setMensagem('Configure VITE_VOICE_API_URL para gerar legendas SRT.');
+      const srtLocal = gerarLegendasSRT({ scenes: cenas, sceneDurations, characters: personagens });
+      if (!srtLocal) {
+        setMensagem('Adicione falas ou legendas nas cenas antes de exportar o SRT.');
+        return;
+      }
+      const blob = new Blob([srtLocal], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'legendas-motion-studio.srt';
+      a.click();
+      URL.revokeObjectURL(url);
+      setMensagem('Legendas SRT geradas localmente com identificação de falantes.');
       return;
     }
 
