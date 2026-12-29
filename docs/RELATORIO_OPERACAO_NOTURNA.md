@@ -34,3 +34,7 @@
 - **Biblioteca unificada (Dept 18):** `src/modules/library/assetCatalog.js` + `GET /api/recursos`.
 - **Contratos externos honestos:** `src/modules/contracts/externalContracts.js` + `GET /api/contratos-externos`.
 - **Testes:** `tests/cycles-14-16.test.js`.
+
+## Ciclos 17–18
+- **Ciclo 17 (`4374d29`):** barra de busca rápida do catálogo de recursos (`buscarRecursosCatalogo`) na aba **Roteiro & Cenas** de `src/App.jsx`, e smoke test HTTP `200 OK` nas 7 rotas novas/atualizadas.
+- **Ciclo 18 (regressão E2E real):** `E2E_RENDER=1 node --test tests/render-e2e.test.js` — **1/1 aprovado em `20520.65 ms`** (auth, isolamento, fila, render MP4, Storage, biblioteca e Range).
