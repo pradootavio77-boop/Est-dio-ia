@@ -14,6 +14,7 @@ import { salvarRascunhoLocal, carregarRascunhoLocal } from './modules/library/au
 import { planejarSegmentosRender } from './modules/render/segmentPlanner.js';
 import { gerarLegendasSRT } from './modules/subtitles/subtitleEngine.js';
 import { listarTemplates, aplicarTemplate } from './modules/templates/templateCatalog.js';
+import { buscarRecursosCatalogo } from './modules/library/assetCatalog.js';
 import {
   listarVideos,
   salvarVideo,
@@ -132,6 +133,7 @@ export default function App({ userId } = {}) {
   const [sonicPacote, setSonicPacote] = useState(null);
 
   const [mensagem, setMensagem] = useState('');
+  const [buscaRecurso, setBuscaRecurso] = useState('');
   const [gerando, setGerando] = useState(false);
   const [gerandoAudio, setGerandoAudio] = useState(false);
   const [gerandoRoteiro, setGerandoRoteiro] = useState(false);
@@ -1413,6 +1415,26 @@ export default function App({ userId } = {}) {
                 </button>
               ))}
             </div>
+            <input
+              type="search"
+              className="ms-input"
+              value={buscaRecurso}
+              onChange={e => setBuscaRecurso(e.target.value)}
+              placeholder="Buscar recursos (personagem, cor, template)..."
+              style={{ marginTop: 10 }}
+            />
+            {buscaRecurso.trim() && (
+              <div style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {buscarRecursosCatalogo({ query: buscaRecurso }).slice(0, 8).map(item => (
+                  <span key={item.id} className="ms-badge" title={item.descricao}>
+                    {item.categoria}: {item.nome}
+                  </span>
+                ))}
+                {buscarRecursosCatalogo({ query: buscaRecurso }).length === 0 && (
+                  <span style={{ fontSize: 12, color: '#a3a3a3' }}>Nenhum recurso encontrado.</span>
+                )}
+              </div>
+            )}
           </div>
 
           <label>Qual é a história?</label>
