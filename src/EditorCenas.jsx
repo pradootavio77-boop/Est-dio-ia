@@ -19,6 +19,7 @@ import {
 } from './modules/editor/timelineEngine.js';
 import { planejarDirecaoCenas } from './modules/direction/directorEngine.js';
 import { auditarContinuidadeProjeto } from './modules/quality/continuityChecker.js';
+import { MultitrackControlsBar } from './features/studio/MultitrackControlsBar.jsx';
 
 export default function EditorCenas({
   cenas = [],
@@ -589,6 +590,13 @@ export default function EditorCenas({
           </article>
         );
       })}
+
+      <MultitrackControlsBar
+        cenas={cenas}
+        sceneDurations={sceneDurations}
+        onChange={onChange}
+        onDurationsChange={onDurationsChange}
+      />
 
       <button type="button" className="ms-btn ms-btn-primary ms-btn-block" onClick={adicionarCena}>
         + Adicionar nova cena
