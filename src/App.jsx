@@ -15,6 +15,7 @@ import { gerarLegendasSRT, gerarBlocosLegenda, validarVelocidadeLeitura } from '
 import { criarSerie } from './modules/series/seriesPlanner.js';
 import { TemplatesCatalogPanel } from './features/studio/TemplatesCatalogPanel.jsx';
 import { SeriesPlannerPanel } from './features/studio/SeriesPlannerPanel.jsx';
+import { SmartStudioPanel } from './features/studio/SmartStudioPanel.jsx';
 import {
   listarVideos,
   salvarVideo,
@@ -1754,6 +1755,23 @@ export default function App({ userId } = {}) {
               </button>
             </>
           )}
+
+          <SmartStudioPanel
+            ideia={ideia}
+            roteiroProprio={roteiroProprio}
+            cenas={cenas}
+            personagens={personagens}
+            videoType={videoType}
+            aspectRatio={aspectRatio}
+            onApplyProduction={plano => {
+              setVideoType(plano.videoType);
+              setAspectRatio(plano.aspectRatio);
+              setCenas(plano.scenes);
+              setSceneDurations(plano.sceneDurations);
+              setMensagem(`Produção inteligente aplicada (${plano.totalCenas} cenas, ${plano.duracaoTotalSegundos}s).`);
+            }}
+            onNotify={setMensagem}
+          />
 
           <SeriesPlannerPanel
             serieAtual={serieAtual}

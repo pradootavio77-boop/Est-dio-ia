@@ -19,6 +19,7 @@ import { listarPlanosFuturos } from '../../src/modules/saas/quotaPlans.js';
 import { planejarDirecaoCenas } from '../../src/modules/direction/directorEngine.js';
 import { construirCenarioPorDescricao } from '../../src/modules/worlds/worldBuilder.js';
 import { planejarSegmentosRender } from '../../src/modules/render/segmentPlanner.js';
+import { montarProducaoInteligente } from '../../src/modules/studio/smartStudioEngine.js';
 
 const passThrough = (_req, _res, next) => next();
 
@@ -164,6 +165,50 @@ export function registerStudioMetaRoutes(app, {
       total: listarAgentesPublico().length,
       agentes: listarAgentesPublico()
     });
+  });
+
+  app.post('/api/estudio/montar', limiterDirecao, (req, res) => {
+    try {
+      const {
+        ideia = '',
+        scenes = [],
+        characters = [],
+        estilo = '',
+        videoType = '',
+        aspectRatio = '',
+        maxSegundosPorSegmento = 30
+      } = req.body || {};
+      if (Array.isArray(scenes) && scenes.length > 100) {
+        return res.status(400).json({
+          sucesso: false,
+          mensagem: 'Limite máximo de 100 cenas por produção inteligente.'
+        });
+      }
+      if (!String(ideia || '').trim() && (!Array.isArray(scenes) || !scenes.length)) {
+        return res.status(400).json({
+          sucesso: false,
+          mensagem: 'Informe uma ideia, roteiro ou pelo menos uma cena.'
+        });
+      }
+      const producao = montarProducaoInteligente({
+        ideia,
+        scenes: Array.isArray(scenes) ? scenes : [],
+        characters: Array.isArray(characters) ? characters : [],
+        estilo,
+        videoType,
+        aspectRatio,
+        maxSegundosPorSegmento
+      });
+      return res.json({
+        sucesso: true,
+        ...producao
+      });
+    } catch (erro) {
+      return res.status(400).json({
+        sucesso: false,
+        mensagem: erro.message || 'Não foi possível montar a produção inteligente.'
+      });
+    }
   });
 
   app.post('/api/agentes/plano', limiterPlanoAgentes, (req, res) => {
