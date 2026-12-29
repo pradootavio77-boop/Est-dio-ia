@@ -24,6 +24,9 @@ import { EXPRESSOES_FACIAIS_PRO, BIBLIOTECA_POSES } from '../../src/modules/char
 import { buscarMundosBiblioteca } from '../../src/modules/worlds/worldLibrary.js';
 import { MOVIMENTOS_CAMERA, PRESETS_LENTE } from '../../src/modules/direction/cinematography.js';
 import { TRANSICOES_DISPONIVEIS } from '../../src/modules/vfx/transitions.js';
+import { avaliarScoreQualidadeFinal, gerarArcoDramatico, sugerirIluminacaoPorHumor } from '../../src/modules/studio/cinemaPipeline.js';
+import { exportarLegendasVtt } from '../../src/modules/editor/proEditorOps.js';
+import { calcularSaudeOperacional } from '../../src/modules/saas/platformOps.js';
 import { diagnosticarProvedoresTts } from '../ttsService.js';
 import { PRESETS_EMOCAO_VOZ } from '../../src/modules/audio/audioMixer.js';
 
@@ -281,6 +284,36 @@ export function registerStudioMetaRoutes(app, {
       sucesso: true,
       transicoes: TRANSICOES_DISPONIVEIS
     });
+  });
+
+  app.post('/api/cinema/avaliar', limiterQualidade, (req, res) => {
+    const { scenes = [], sceneDurations = [], characters = [], ideia = '', humor = 'epico' } = req.body || {};
+    if (!Array.isArray(scenes) || scenes.length > 200) {
+      return res.status(400).json({ sucesso: false, mensagem: 'Envie um array válido com até 200 cenas.' });
+    }
+    const qualidade = avaliarScoreQualidadeFinal({ scenes, sceneDurations, characters });
+    const arco = gerarArcoDramatico(ideia, Math.max(3, Math.min(12, scenes.length || 3)));
+    const iluminacao = sugerirIluminacaoPorHumor(humor);
+    return res.json({ sucesso: true, qualidade, arco, iluminacao });
+  });
+
+  app.post('/api/legendas/vtt', limiterLegendas, (req, res) => {
+    const { blocos = [] } = req.body || {};
+    if (!Array.isArray(blocos) || blocos.length > 500) {
+      return res.status(400).json({ sucesso: false, mensagem: 'Envie um array válido com até 500 blocos.' });
+    }
+    const vtt = exportarLegendasVtt(blocos);
+    res.setHeader('Content-Type', 'text/vtt; charset=utf-8');
+    return res.send(vtt);
+  });
+
+  app.get('/api/saude/operacional', (req, res) => {
+    const saude = calcularSaudeOperacional({
+      errosRecentes: Number(req.query?.erros) || 0,
+      totalJobs: Number(req.query?.total) || 0,
+      latenciaMediaMs: Number(req.query?.latenciaMs) || 0
+    });
+    return res.json({ sucesso: true, ...saude });
   });
 
   app.post('/api/agentes/plano', limiterPlanoAgentes, (req, res) => {
