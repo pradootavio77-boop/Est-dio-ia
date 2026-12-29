@@ -6,6 +6,8 @@ import {
   resolverCorRoupa,
   calcularVisemaFala
 } from './characterSchema.js';
+import { obterMaterialPBR } from './modules/characters/presets.js';
+import { calcularPoseCorporal } from './modules/animation/motionEngine.js';
 
 function criarMaterial(color, roughness = 0.52, metalness = 0.08, extra = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
@@ -16,11 +18,16 @@ function criarPersonagem3D(rawChar) {
   const root = new THREE.Group();
   const has = id => p.accessoriesList.includes(id);
 
-  const skinMat = criarMaterial(p.skin, 0.56, 0.04);
-  const hairMat = criarMaterial(resolverCorCabelo(p), 0.72, 0.06);
-  const outfitMat = criarMaterial(resolverCorRoupa(p), 0.58, 0.08);
-  const pantsMat = criarMaterial(p.pantsColor, 0.65, 0.06);
-  const shoeMat = criarMaterial(p.shoeColor, 0.42, 0.14);
+  const pbrPele = obterMaterialPBR('pele');
+  const pbrCabelo = obterMaterialPBR('cabelo');
+  const pbrTecido = obterMaterialPBR('tecido');
+  const pbrCouro = obterMaterialPBR('couro');
+
+  const skinMat = criarMaterial(p.skin, pbrPele.roughness, pbrPele.metalness);
+  const hairMat = criarMaterial(resolverCorCabelo(p), pbrCabelo.roughness, pbrCabelo.metalness);
+  const outfitMat = criarMaterial(resolverCorRoupa(p), pbrTecido.roughness, pbrTecido.metalness);
+  const pantsMat = criarMaterial(p.pantsColor, pbrTecido.roughness, pbrTecido.metalness);
+  const shoeMat = criarMaterial(p.shoeColor, pbrCouro.roughness, pbrCouro.metalness);
   const accentMat = criarMaterial(p.accentColor, 0.32, 0.25);
   const darkMat = criarMaterial('#121216', 0.45, 0.2);
   const whiteMat = criarMaterial('#f4f4f6', 0.25, 0.05);
@@ -399,34 +406,19 @@ function aplicarAnimacao3D(rig, { action, expression, frame, fps, index, talking
   rig.rightLeg.hip.rotation.set(0, 0, 0);
   rig.rightLeg.knee.rotation.set(0, 0, 0);
 
-  if (action === 'andar') {
-    const cyc = Math.sin(phase * 1.45 + off);
-    const liftL = Math.max(0, Math.sin(phase * 1.45 + off + Math.PI / 2));
-    const liftR = Math.max(0, -Math.sin(phase * 1.45 + off + Math.PI / 2));
-    rig.hips.position.y = 0.96 + Math.abs(cyc) * 0.045;
-    rig.torso.rotation.x = 0.06;
-    rig.leftLeg.hip.rotation.x = cyc * 0.45;
-    rig.leftLeg.knee.rotation.x = liftL * 0.55;
-    rig.rightLeg.hip.rotation.x = -cyc * 0.45;
-    rig.rightLeg.knee.rotation.x = liftR * 0.55;
-    rig.leftArm.shoulder.rotation.x = -cyc * 0.42;
-    rig.leftArm.elbow.rotation.x = -0.35;
-    rig.rightArm.shoulder.rotation.x = cyc * 0.42;
-    rig.rightArm.elbow.rotation.x = -0.35;
-  } else if (action === 'correr') {
-    const cyc = Math.sin(phase * 2.8 + off);
-    const liftL = Math.max(0, Math.sin(phase * 2.8 + off + Math.PI / 2));
-    const liftR = Math.max(0, -Math.sin(phase * 2.8 + off + Math.PI / 2));
-    rig.hips.position.y = 0.96 + Math.abs(cyc) * 0.1;
-    rig.torso.rotation.x = 0.24;
-    rig.leftLeg.hip.rotation.x = cyc * 0.78;
-    rig.leftLeg.knee.rotation.x = liftL * 0.98;
-    rig.rightLeg.hip.rotation.x = -cyc * 0.78;
-    rig.rightLeg.knee.rotation.x = liftR * 0.98;
-    rig.leftArm.shoulder.rotation.x = -cyc * 0.85;
-    rig.leftArm.elbow.rotation.x = -1.15;
-    rig.rightArm.shoulder.rotation.x = cyc * 0.85;
-    rig.rightArm.elbow.rotation.x = -1.15;
+  if (action === 'andar' || action === 'correr') {
+    const pose = calcularPoseCorporal({ action, frame, fps, index });
+    const elbowBend = action === 'correr' ? -1.15 : -0.35;
+    rig.hips.position.y = 0.96 + pose.hipBob;
+    rig.torso.rotation.x = pose.torsoLean;
+    rig.leftLeg.hip.rotation.x = pose.legLeft;
+    rig.leftLeg.knee.rotation.x = pose.kneeLeft;
+    rig.rightLeg.hip.rotation.x = pose.legRight;
+    rig.rightLeg.knee.rotation.x = pose.kneeRight;
+    rig.leftArm.shoulder.rotation.x = pose.armLeft;
+    rig.leftArm.elbow.rotation.x = elbowBend;
+    rig.rightArm.shoulder.rotation.x = pose.armRight;
+    rig.rightArm.elbow.rotation.x = elbowBend;
   } else if (action === 'acenar') {
     rig.rightArm.shoulder.rotation.set(-0.2, 0, 2.35 + Math.sin(phase * 2.4) * 0.22);
     rig.rightArm.elbow.rotation.set(-0.4, 0, Math.sin(phase * 2.4 + 0.5) * 0.35);

@@ -667,3 +667,59 @@ Executada localmente na branch `motion-studio/evolucao` (sobre o commit local `2
 - **Alterações locais:** `render.staging.yaml`, `.env.example`, `tests/staging-config.test.js` (novo — 4 testes), `docs/AMBIENTE_TESTES_STAGING.md` e `STATUS_DO_PROJETO.md`.
 - **Status real de isolamento:** os arquivos do repositório estão **100% isolados da produção**, porém **o ambiente externo de staging ainda depende de configuração manual autorizada** (novo projeto Supabase gratuito exclusivo + criação do serviço `estudio-ia-staging` no Render + variáveis `VITE_*` de Preview na Vercel).
 - **Atenção de capacidade:** plano `free` (512 MB RAM) do Render valida APIs, auth, agentes, cotas e fallbacks; renders 1080p 3D WebGL (`gl: 'swangle'`) precisam de `>= 2 GB RAM`.
+
+---
+
+## 21. Operação Paralela — Ciclos 1, 2 e 3 (2026-12-28)
+
+Executado localmente na branch `motion-studio/evolucao` (sobre o commit `d0b791cbd84ab52d4d2fffea9be61b7a123ee497`), **sem commit, push, merge, deploy, alterações em produção ou APIs pagas**.
+
+- **Ciclo 1 (11 novos módulos independentes + coordenador, 0 conflitos):**
+  - `src/modules/characters/presets.js` (Equipe 1 — presets 2D/3D e materiais PBR)
+  - `src/modules/animation/motionEngine.js` (Equipe 2 — pose biomecânica, piscada e expressões)
+  - `src/modules/worlds/worldBuilder.js` (Equipe 3 — bioma, clima e iluminação por descrição)
+  - `src/modules/visuals/promptBuilder.js` (Equipe 4 — prompts consistentes e planejador de upscale)
+  - `src/modules/direction/directorEngine.js` (Equipe 5 — diretor virtual e continuidade de câmera)
+  - `src/modules/audio/audioMixer.js` (Equipe 6 — ducking automático música/voz)
+  - `src/modules/editor/timelineEngine.js` (Equipe 7 — timeline imutável com split, velocidade e undo/redo)
+  - `src/modules/vfx/postProcessing.js` (Equipe 8 — gradação de cor e partículas determinísticas)
+  - `src/modules/render/segmentPlanner.js` (Equipe 9 — segmentação para vídeos longos)
+  - `server/teamCoordinator.js` (Equipe 10 — registro das 12 equipes e detector de conflitos)
+  - `src/modules/library/autoSave.js` (Equipe 11 — autosave versionado isolado por usuário)
+- **Ciclo 2 (integração backend + composição):**
+  - `server.js`: `GET /api/equipes` (lista as 12 equipes e `conflitos: []`).
+  - `src/VideoComposition.jsx`: suporte a `colorGrade` por cena/projeto via `obterFiltroCor`.
+- **Ciclo 3 (ponta a ponta UI → política de mídia → direção local):**
+  - `server/mediaPolicy.js`: allow-list valida `colorGrade` (`limpo`, `pb_estudio`, `noir_dramatico`, `cinema_quente`, `frio_scifi`).
+  - `src/EditorCenas.jsx`: seletor **Gradação de cor** por cena.
+  - `server.js`: `POST /api/direcao/planejar` (local, custo \$0 — combina diretor virtual, cenários procedurais e segmentação de render).
+- **Testes verificados (Node v22.14.0):**
+  - `node --test tests/parallel-teams.test.js`: **12/12 aprovados** (`73.064 ms`).
+  - `npm test`: **81 testes — 80 aprovados, 0 falhas, 0 cancelados, 1 skipped** (`3153.368 ms`).
+  - `npm run verify:build`: **OK** (`index-B_fCkzL5.js`, `1774163 bytes`).
+
+---
+
+## 22. Operação Paralela — Ciclos 4 a 8 (2026-12-28)
+
+Integrações contínuas validadas localmente na branch `motion-studio/evolucao` (**sem commit, push, merge, deploy, alterações em produção ou APIs pagas**):
+
+- **Ciclo 4:** `salvarRascunhoLocal` com debounce `800 ms` e isolamento por `userId` em `src/App.jsx` + botões de 1 clique para presets 2D/3D em `src/CharacterCreator.jsx`.
+- **Ciclo 5:** `timelineEngine.js` integrado em `src/EditorCenas.jsx` com botões reais **↩ Desfazer** e **↪ Refazer**.
+- **Ciclo 6:** `carregarRascunhoLocal` integrado em `src/App.jsx` com banner **Restaurar rascunho (rev. X)** / **Ignorar**.
+- **Ciclo 7:** `WeatherOverlay` integrado em `src/VideoComposition.jsx` usando `gerarParticulasDeterministicas` (`postProcessing.js`) + `construirCenarioPorDescricao` (`worldBuilder.js`).
+- **Ciclo 8:** `obterMaterialPBR` (`presets.js`) conectado aos materiais `pele`, `cabelo`, `tecido` e `couro` de `src/Scene3DStage.jsx`.
+- **Testes verificados (Node v22.14.0):** `npm test` **81 testes — 80 aprovados, 0 falhas, 0 cancelados, 1 skipped**; `npm run verify:build` **OK**; `git diff --check` **OK**.
+
+---
+
+## 23. Operação Paralela — Ciclos 9 a 12 (2026-12-28)
+
+Continuação local na branch `motion-studio/evolucao` (**sem commit, push, merge, deploy, alterações em produção ou APIs pagas**):
+
+- **Ciclo 9–10:** `calcularPoseCorporal` (`motionEngine.js`) conectado em `src/Scene3DStage.jsx` e testes HTTP completos validados.
+- **Ciclo 11:**
+  - `src/VideoComposition.jsx`: ducking automático de áudio (`audioMixer.js`) em `AudioClipTrack` para faixas `musica`/`music` durante janelas de fala.
+  - `src/EditorCenas.jsx`: botão **Auto-dirigir cenas** (`directorEngine.js`) integrado ao histórico imutável de **Desfazer / Refazer**.
+  - `src/CharacterCreator.jsx`: prévia local do prompt de consistência (`promptBuilder.js`) dentro da seção opcional do Gemini.
+- **Ciclo 12:** `planejarSegmentosRender` (`segmentPlanner.js`) exibindo resumo de segmentos, duração total e detecção de 3D WebGL (`swangle`) na aba de prévia de `src/App.jsx`.

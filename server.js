@@ -40,6 +40,10 @@ import {
 import { gerarLegendasDasCenas } from './agents/subtitles.js';
 import { listarProvedoresSonic, gerarPacoteSonic } from './server/sonicService.js';
 import { gerarNarracaoComFallback } from './server/ttsService.js';
+import { EQUIPES_OPERACAO, detectarConflitosArquivos } from './server/teamCoordinator.js';
+import { planejarDirecaoCenas } from './src/modules/direction/directorEngine.js';
+import { construirCenarioPorDescricao } from './src/modules/worlds/worldBuilder.js';
+import { planejarSegmentosRender } from './src/modules/render/segmentPlanner.js';
 import { criarControladorCotaDiaria, estimarCapacidadeDiaria } from './server/queuePolicy.js';
 
 const app = express();
@@ -1315,6 +1319,38 @@ app.post('/api/legendas', (req, res) => {
 });
 
 // === EQUIPE DOS 12 AGENTES (ATLAS E ORQUESTRADOR) ===
+app.post('/api/direcao/planejar', (req, res) => {
+  const { scenes = [], estilo = 'cinematografico', maxSegundosPorSegmento = 30 } = req.body || {};
+  if (!Array.isArray(scenes) || !scenes.length) {
+    return res.status(400).json({ sucesso: false, mensagem: 'Informe ao menos uma cena para planejar.' });
+  }
+  const cenasDirigidas = planejarDirecaoCenas(scenes.slice(0, 50), { estilo }).map(c => ({
+    ...c,
+    cenario: construirCenarioPorDescricao(`${c.name || ''} ${c.description || ''}`)
+  }));
+  const planoSegmentos = planejarSegmentosRender({
+    scenes: cenasDirigidas,
+    sceneDurations: cenasDirigidas.map(c => c.durationInSeconds),
+    maxSegundosPorSegmento: Number(maxSegundosPorSegmento) || 30
+  });
+  return res.json({
+    sucesso: true,
+    totalCenas: cenasDirigidas.length,
+    scenes: cenasDirigidas,
+    planoSegmentos
+  });
+});
+
+app.get('/api/equipes', (req, res) => {
+  const conflitos = detectarConflitosArquivos(EQUIPES_OPERACAO);
+  return res.json({
+    sucesso: true,
+    total: EQUIPES_OPERACAO.length,
+    conflitos,
+    equipes: EQUIPES_OPERACAO
+  });
+});
+
 app.get('/api/agentes', (req, res) => {
   return res.json({
     sucesso: true,

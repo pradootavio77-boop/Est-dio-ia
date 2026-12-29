@@ -10,6 +10,8 @@ import AgentsPanel from './AgentsPanel.jsx';
 import { supabase } from './supabase.js';
 import { generateStory } from './storyEngine.js';
 import { FORMATOS_VIDEO, TIPOS_VIDEO, resolverFormatoVideo } from './videoTemplates.js';
+import { salvarRascunhoLocal, carregarRascunhoLocal } from './modules/library/autoSave.js';
+import { planejarSegmentosRender } from './modules/render/segmentPlanner.js';
 import {
   listarVideos,
   salvarVideo,
@@ -139,10 +141,56 @@ export default function App({ userId } = {}) {
   const [urlsNuvem, setUrlsNuvem] = useState({});
   const [abrindoNuvem, setAbrindoNuvem] = useState('');
   const urlsNuvemRef = useRef({});
+  const [rascunhoDisponivel, setRascunhoDisponivel] = useState(null);
 
   useEffect(() => {
     urlsNuvemRef.current = urlsNuvem;
   }, [urlsNuvem]);
+
+  // Carrega metadados de rascunho salvo do próprio usuário (Equipe 11)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    const salvo = carregarRascunhoLocal(window.localStorage, userId || 'local', 'atual');
+    setRascunhoDisponivel(salvo?.data ? salvo : null);
+  }, [userId]);
+
+  function restaurarRascunho() {
+    const d = rascunhoDisponivel?.data;
+    if (!d) return;
+    if (d.titulo) setTitulo(d.titulo);
+    if (typeof d.ideia === 'string') setIdeia(d.ideia);
+    if (typeof d.roteiroProprio === 'string') setRoteiroProprio(d.roteiroProprio);
+    if (d.genero) setGenero(d.genero);
+    if (d.estiloVisual) setEstiloVisual(d.estiloVisual);
+    if (d.videoType) setVideoType(d.videoType);
+    if (d.aspectRatio) setAspectRatio(d.aspectRatio);
+    if (Array.isArray(d.cenas)) setCenas(d.cenas);
+    setRascunhoDisponivel(null);
+    setAba('projeto');
+  }
+
+  // Salvamento automático versionado e isolado por usuário (Equipe 11)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.localStorage) return undefined;
+    if (!cenas.length && !roteiroProprio.trim() && !ideia.trim()) return undefined;
+    const timer = setTimeout(() => {
+      try {
+        salvarRascunhoLocal(window.localStorage, userId || 'local', 'atual', {
+          titulo,
+          ideia,
+          roteiroProprio,
+          genero,
+          estiloVisual,
+          videoType,
+          aspectRatio,
+          cenas
+        });
+      } catch {
+        // Quota cheia ou storage indisponível: não interrompe o uso do estúdio
+      }
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [userId, titulo, ideia, roteiroProprio, genero, estiloVisual, videoType, aspectRatio, cenas]);
 
   useEffect(() => () => {
     Object.values(urlsNuvemRef.current).forEach(url => URL.revokeObjectURL(url));
@@ -1317,6 +1365,15 @@ export default function App({ userId } = {}) {
         </section>
       )}
 
+      {rascunhoDisponivel && !cenas.length && (aba === 'inicio' || aba === 'projeto') && (
+        <div className="ms-alert ok" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
+          <span>Rascunho salvo automaticamente encontrado (rev. {rascunhoDisponivel.revision}).</span>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="ms-btn-primary" onClick={restaurarRascunho}>Restaurar rascunho</button>
+            <button type="button" className="ms-btn-ghost" onClick={() => setRascunhoDisponivel(null)}>Ignorar</button>
+          </div>
+        </div>
+      )}
       {aba === 'projeto' && (
         <section style={{ maxWidth: 650, margin: 'auto' }}>
           <h2>📖 Criador de histórias</h2>
@@ -1727,6 +1784,17 @@ export default function App({ userId } = {}) {
                   Revisar com 12 Agentes
                 </button>
               </div>
+              {(() => {
+                const plano = planejarSegmentosRender({
+                  scenes: cenas,
+                  sceneDurations
+                });
+                return (
+                  <div className="ms-help" style={{ marginTop: 10 }}>
+                    Plano de render: {plano.totalSegmentos} segmento(s) • {plano.totalSegundos.toFixed(1)}s{plano.tem3D ? ' • inclui 3D WebGL (swangle)' : ' • 2D rápido'}
+                  </div>
+                );
+              })()}
 
               {sonicPacote?.trilha && (
                 <div className="ms-card" style={{ marginTop: 14 }}>

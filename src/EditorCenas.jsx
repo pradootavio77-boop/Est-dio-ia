@@ -9,6 +9,13 @@ import {
 } from './sceneUtils.js';
 import { ACOES_ANIMACAO, EXPRESSOES_DISPONIVEIS } from './characterSchema.js';
 import { PROPS_DISPONIVEIS } from './SceneProps.jsx';
+import {
+  criarHistoricoTimeline,
+  aplicarAcaoTimeline,
+  desfazerTimeline,
+  refazerTimeline
+} from './modules/editor/timelineEngine.js';
+import { planejarDirecaoCenas } from './modules/direction/directorEngine.js';
 
 export default function EditorCenas({
   cenas = [],
@@ -19,13 +26,46 @@ export default function EditorCenas({
 }) {
   const [enviandoImagem, setEnviandoImagem] = useState(null);
   const [mensagemImagem, setMensagemImagem] = useState({});
+  const [historico, setHistorico] = useState(() => criarHistoricoTimeline({ clips: cenas }));
 
   function duracoesAlinhadas() {
     return normalizarDuracoes(sceneDurations, cenas.length, DURACAO_PADRAO_CENA);
   }
 
   function atualizarCena(indice, campo, valor) {
-    onChange(cenas.map((cena, i) => (i === indice ? { ...cena, [campo]: valor } : cena)));
+    const novas = cenas.map((cena, i) => (i === indice ? { ...cena, [campo]: valor } : cena));
+    setHistorico(prev => aplicarAcaoTimeline(
+      prev.presente.clips.length === cenas.length ? prev : criarHistoricoTimeline({ clips: cenas }),
+      { clips: novas }
+    ));
+    onChange(novas);
+  }
+
+  function handleDesfazer() {
+    if (!historico.passado.length) return;
+    const novo = desfazerTimeline(historico);
+    setHistorico(novo);
+    if (Array.isArray(novo.presente.clips)) onChange(novo.presente.clips);
+  }
+
+  function handleRefazer() {
+    if (!historico.futuro.length) return;
+    const novo = refazerTimeline(historico);
+    setHistorico(novo);
+    if (Array.isArray(novo.presente.clips)) onChange(novo.presente.clips);
+  }
+
+  function handleAutoDirigir() {
+    if (!cenas.length) return;
+    const dirigidas = planejarDirecaoCenas(cenas);
+    setHistorico(prev => aplicarAcaoTimeline(
+      prev.presente.clips.length === cenas.length ? prev : criarHistoricoTimeline({ clips: cenas }),
+      { clips: dirigidas }
+    ));
+    onChange(dirigidas);
+    if (onDurationsChange) {
+      onDurationsChange(dirigidas.map(c => limitarDuracao(c.durationInSeconds, DURACAO_PADRAO_CENA)));
+    }
   }
 
   function alternarPersonagemCena(indice, personagemId) {
@@ -162,6 +202,33 @@ export default function EditorCenas({
           <p className="ms-subtitle">
             Edite individualmente roteiro, personagens, orador (lip-sync), animações, objetos de cenário, câmera, duração, áudio e legendas.
           </p>
+          <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="ms-btn-ghost"
+              disabled={!historico.passado.length}
+              onClick={handleDesfazer}
+            >
+              ↩ Desfazer ({historico.passado.length})
+            </button>
+            <button
+              type="button"
+              className="ms-btn-ghost"
+              disabled={!historico.futuro.length}
+              onClick={handleRefazer}
+            >
+              ↪ Refazer ({historico.futuro.length})
+            </button>
+            <button
+              type="button"
+              className="ms-btn-ghost"
+              disabled={!cenas.length}
+              onClick={handleAutoDirigir}
+              title="Reorganiza câmeras, transições e enquadramentos sem repetir movimentos seguidos"
+            >
+              🎬 Auto-dirigir cenas
+            </button>
+          </div>
         </div>
         <div className="ms-badge">{cenas.length} cena(s) • {duracaoTotal.toFixed(1)}s</div>
       </div>
@@ -308,6 +375,21 @@ export default function EditorCenas({
                 <option value="educativo">Educativo (capítulo + pontos)</option>
                 <option value="cinematografico">Cinematográfico (editorial)</option>
                 <option value="social_vertical">Vertical social (Shorts/Reels)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="ms-label">Gradação de cor</label>
+              <select
+                className="ms-select"
+                value={cena.colorGrade || 'limpo'}
+                onChange={e => atualizarCena(indice, 'colorGrade', e.target.value)}
+              >
+                <option value="limpo">Original</option>
+                <option value="pb_estudio">P&B Estúdio</option>
+                <option value="noir_dramatico">Noir Dramático</option>
+                <option value="cinema_quente">Cinema Quente</option>
+                <option value="frio_scifi">Sci-Fi Frio</option>
               </select>
             </div>
 

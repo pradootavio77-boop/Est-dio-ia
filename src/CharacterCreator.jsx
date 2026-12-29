@@ -17,6 +17,8 @@ import {
   montarPromptConsistencia,
   criarSnapshotVersao
 } from './characterSchema.js';
+import { PERSONAGENS_PRESETS, criarPersonagemDePreset } from './modules/characters/presets.js';
+import { construirPromptPersonagem } from './modules/visuals/promptBuilder.js';
 
 const API_URL = (
   (import.meta.env.VITE_VOICE_API_URL || '').replace(/\/$/, '') ||
@@ -322,6 +324,25 @@ export default function CharacterCreator({ onSave, initialCharacter = null }) {
           <p className="ms-subtitle">
             Crie personagens articulados em 2D e 3D em tempo real ou anexe/gere imagem de referência com IA.
           </p>
+          {!initialCharacter && (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+              {PERSONAGENS_PRESETS.map(preset => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className="ms-btn-ghost"
+                  onClick={() => {
+                    const novo = normalizarPersonagem(criarPersonagemDePreset(preset.id));
+                    setPersonagem(prev => ({ ...novo, id: prev.id }));
+                    setMensagem(`Preset "${preset.name}" (${novo.characterRenderMode === 'rig_3d' ? '3D' : '2D'}) carregado.`);
+                    setErro(false);
+                  }}
+                >
+                  ⚡ {preset.name} ({preset.characterRenderMode === 'rig_3d' ? '3D' : '2D'})
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -667,6 +688,11 @@ export default function CharacterCreator({ onSave, initialCharacter = null }) {
                 </button>
               </div>
             )}
+
+            <div style={{ marginBottom: 10, padding: 10, borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)' }}>
+              <div style={{ fontSize: 11, color: '#a3a3a3', marginBottom: 4 }}>Prompt de consistência (local, custo zero):</div>
+              <div style={{ fontSize: 12, color: '#e5e5e5', lineHeight: 1.4 }}>{construirPromptPersonagem(personagem)}</div>
+            </div>
 
             <button
               type="button"

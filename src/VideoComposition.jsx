@@ -14,13 +14,27 @@ import Scene3DStage from './Scene3DStage.jsx';
 import SceneProps, { detectarPropsDaCena } from './SceneProps.jsx';
 import { identificarOrador } from './characterSchema.js';
 import { resolverTipoVideo } from './videoTemplates.js';
+import { obterFiltroCor, gerarParticulasDeterministicas } from './modules/vfx/postProcessing.js';
+import { construirCenarioPorDescricao } from './modules/worlds/worldBuilder.js';
+import { calcularVolumeMusicaComDucking, extrairJanelasVozDasCenas } from './modules/audio/audioMixer.js';
 
-function AudioClipTrack({ clip }) {
+function AudioClipTrack({ clip, janelasVoz = [], fps = 30 }) {
   const frame = useCurrentFrame();
   const baseVolume = Number.isFinite(Number(clip.volume)) ? Number(clip.volume) : 1;
   const total = Math.max(1, Number(clip.durationInFrames) || 1);
   const fadeIn = Math.max(0, Math.min(Number(clip.fadeInFrames) || 0, total));
   const fadeOut = Math.max(0, Math.min(Number(clip.fadeOutFrames) || 0, total));
+
+  const ehMusica = clip.tipo === 'musica' || clip.kind === 'music' || clip.role === 'music';
+  const tempoGlobalSeg = ((Number(clip.fromFrame) || 0) + frame) / Math.max(1, fps);
+  const volumeBaseEfetivo = ehMusica && janelasVoz.length > 0
+    ? calcularVolumeMusicaComDucking({
+        tempoSegundos: tempoGlobalSeg,
+        janelasVoz,
+        volumeNormal: baseVolume,
+        volumeDucking: Math.min(baseVolume, Math.max(0.05, baseVolume * 0.34))
+      })
+    : baseVolume;
 
   let mult = 1;
   if (fadeIn > 0 && frame < fadeIn) {
@@ -30,7 +44,37 @@ function AudioClipTrack({ clip }) {
     mult = Math.min(mult, Math.max(0, (total - frame) / fadeOut));
   }
 
-  return <Audio src={clip.src} volume={Math.max(0, baseVolume * mult)} />;
+  return <Audio src={clip.src} volume={Math.max(0, volumeBaseEfetivo * mult)} />;
+}
+
+function WeatherOverlay({ tipo, frame, fps }) {
+  if (!tipo || tipo === 'poeira') return null;
+  const particulas = gerarParticulasDeterministicas({
+    tipo,
+    quantidade: tipo === 'chuva' ? 42 : 26,
+    frame,
+    fps
+  });
+  return (
+    <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 4 }}>
+      {particulas.map(p => (
+        <div
+          key={p.id}
+          style={{
+            position: 'absolute',
+            left: `${p.xPct}%`,
+            top: `${p.yPct}%`,
+            width: tipo === 'chuva' ? 1.5 : p.size * 2,
+            height: tipo === 'chuva' ? 18 : p.size * 2,
+            borderRadius: tipo === 'chuva' ? 1 : '50%',
+            background: '#f4f4f5',
+            opacity: p.opacity,
+            transform: tipo === 'chuva' ? 'rotate(12deg)' : undefined
+          }}
+        />
+      ))}
+    </div>
+  );
 }
 
 /** Partículas atmosféricas determinísticas para estética cinematográfica P&B. */
@@ -99,7 +143,8 @@ export default function VideoComposition({
   videoType = 'animacao_2d',
   motor = '',
   sceneNumber = null,
-  totalScenes = null
+  totalScenes = null,
+  colorGrade = 'limpo'
 }) {
   const frame = useCurrentFrame();
   const { fps, durationInFrames, width, height } = useVideoConfig();
@@ -254,13 +299,16 @@ export default function VideoComposition({
     : (activeScene?.description ? activeScene.description.split(/[•;\n]/).map(s => s.trim()).filter(Boolean) : []);
 
   return (
-    <AbsoluteFill style={{ background: sceneBg, overflow: 'hidden', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
-      {/* Faixas de áudio com fade-in/fade-out (voz + música Sonic + SFX) */}
-      {audioClips.map((clip, index) => (
-        <Sequence key={index} from={clip.fromFrame} durationInFrames={clip.durationInFrames}>
-          <AudioClipTrack clip={clip} />
-        </Sequence>
-      ))}
+    <AbsoluteFill style={{ background: sceneBg, overflow: 'hidden', fontFamily: 'system-ui, -apple-system, sans-serif', filter: obterFiltroCor(activeScene?.colorGrade || colorGrade).cssFilter }}>
+      {/* Faixas de áudio com fade-in/fade-out e ducking automático (voz + música Sonic + SFX) */}
+      {(() => {
+        const janelasVoz = extrairJanelasVozDasCenas(scenes, Array.isArray(sceneDurations) ? sceneDurations : []);
+        return audioClips.map((clip, index) => (
+          <Sequence key={index} from={clip.fromFrame} durationInFrames={clip.durationInFrames}>
+            <AudioClipTrack clip={clip} janelasVoz={janelasVoz} fps={fps} />
+          </Sequence>
+        ));
+      })()}
 
       {/* Camada de cross-dissolve da cena anterior (evita qualquer quadro preto) */}
       {inCrossDissolve && prevScene && (
@@ -362,6 +410,11 @@ export default function VideoComposition({
 
       {/* Partículas atmosféricas suaves */}
       <StudioDustMotes frame={frame} fps={fps} />
+      <WeatherOverlay
+        tipo={activeScene?.weatherEffect || construirCenarioPorDescricao(`${activeScene?.name || ''} ${activeScene?.description || ''}`).efeitoParticulas}
+        frame={frame}
+        fps={fps}
+      />
 
       {/* Vinheta cinematográfica */}
       <div

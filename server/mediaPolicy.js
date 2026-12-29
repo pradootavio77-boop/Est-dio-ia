@@ -108,6 +108,8 @@ export function prepararOpcoesRender(corpo = {}, { porta }) {
   const formatoRaw = String(corpo.aspectRatio || corpo.formato || '').trim();
   const motorRaw = String(corpo.motor || '').trim();
   const tipoRaw = String(corpo.videoType || '').trim();
+  const CORES_PERMITIDAS = new Set(['limpo', 'pb_estudio', 'noir_dramatico', 'cinema_quente', 'frio_scifi']);
+  const colorGradeRaw = String(corpo.colorGrade || '').trim();
   const resolucaoRaw = String(corpo.resolution || '').trim().toLowerCase();
 
   const opcoes = {
@@ -125,6 +127,7 @@ export function prepararOpcoesRender(corpo = {}, { porta }) {
   if (MOTORES_PERMITIDOS.has(motorRaw)) opcoes.motor = motorRaw;
   if (TIPOS_PERMITIDOS.has(tipoRaw)) opcoes.videoType = tipoRaw;
   if (resolucaoRaw === '1080p' || resolucaoRaw === '4k') opcoes.resolution = resolucaoRaw;
+  if (CORES_PERMITIDAS.has(colorGradeRaw)) opcoes.colorGrade = colorGradeRaw;
   if (Number.isFinite(Number(corpo.sceneNumber)) && Number(corpo.sceneNumber) >= 1) {
     opcoes.sceneNumber = Math.floor(Number(corpo.sceneNumber));
   }
