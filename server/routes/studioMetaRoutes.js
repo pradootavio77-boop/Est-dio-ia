@@ -122,7 +122,11 @@ export function registerStudioMetaRoutes(app, {
         quotaDiariaTotal: Number(process.env.RENDER_QUOTA_DAILY_TOTAL) || 60,
         quotaDiaria3D: Number(process.env.RENDER_QUOTA_DAILY_3D) || 12
       }),
-      byokVaultConfigurado: Boolean(process.env.BYOK_VAULT_SECRET && process.env.BYOK_VAULT_SECRET.length >= 16)
+      byokVaultConfigurado: Boolean(
+        (process.env.BYOK_VAULT_SECRET && process.env.BYOK_VAULT_SECRET.length >= 16) ||
+        (process.env.AI_ENCRYPTION && process.env.AI_ENCRYPTION.length >= 16)
+      ),
+      aiEncryptionConfigurado: Boolean(process.env.AI_ENCRYPTION && process.env.AI_ENCRYPTION.length >= 16)
     });
   });
 
@@ -328,7 +332,7 @@ export function registerStudioMetaRoutes(app, {
 
   app.get('/api/capacidade/avaliar', (req, res) => {
     const avaliacao = avaliarMetaCapacidadeDiaria({
-      workers: Number(req.query?.workers) || Number(process.env.RENDER_WORKERS) || 2,
+      workers: Math.max(1, Number(req.query?.workers) || Number(process.env.RENDER_WORKERS) || 1),
       curtosPorDia: Number(req.query?.curtos) || 60,
       longosPorDia: Number(req.query?.longos) || 7
     });

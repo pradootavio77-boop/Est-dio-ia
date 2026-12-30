@@ -71,6 +71,13 @@ const VIDEO_MAX_AGE_MS = Math.max(
   Number(process.env.VIDEO_MAX_AGE_MS) || 7 * 24 * 60 * 60 * 1000
 );
 
+app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
 app.use(
   cors(
     ALLOWED_ORIGINS.length
@@ -1356,7 +1363,7 @@ app.get('/api/render/metricas', (req, res) => {
   return res.json({
     sucesso: true,
     ...obterStatusFila(),
-    capacidadeEstimada: estimarCapacidadeDiaria({ workers: Number(process.env.RENDER_WORKERS) || 2 })
+    capacidadeEstimada: estimarCapacidadeDiaria({ workers: Math.max(1, Number(process.env.RENDER_WORKERS) || 1) })
   });
 });
 
