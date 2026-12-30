@@ -10,7 +10,8 @@ import { obterMaterialPBR } from './modules/characters/presets.js';
 import { calcularPoseCorporal } from './modules/animation/motionEngine.js';
 import {
   calcularCicloAnimal,
-  calcularMovimentoVeiculo
+  calcularMovimentoVeiculo,
+  gerarDistribuicaoMultidao
 } from './modules/animation/extendedKinematics.js';
 
 function criarMaterial(color, roughness = 0.52, metalness = 0.08, extra = {}) {
@@ -584,6 +585,35 @@ function adicionarClima3D(scene, clima, frame, fps) {
   }
 }
 
+
+// Etapa 5: Multidão 3D procedural leve sem sobreposição espacial
+function adicionarMultidao3D(scene, quantidade, frame, fps) {
+  const qtd = Math.max(0, Math.min(20, Math.floor(Number(quantidade) || 0)));
+  if (!qtd) return;
+  const agentes = gerarDistribuicaoMultidao({
+    quantidade: qtd,
+    larguraM: 10,
+    profundidadeM: 4,
+    espacamentoMinM: 1.35
+  });
+  const t = frame / Math.max(1, fps);
+  const paleta = ['#3b82f6', '#ef4444', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899'];
+  const skinMat = criarMaterial('#d8a882', 0.65, 0.04);
+
+  agentes.forEach((ag, i) => {
+    const group = new THREE.Group();
+    const bob = Math.abs(Math.sin(t * 4.2 * ag.velocidade + ag.faseOffset)) * 0.05;
+    group.position.set(ag.x, bob, ag.z - 2.6);
+    const bodyMat = criarMaterial(paleta[i % paleta.length], 0.7, 0.05);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.9, 8), bodyMat);
+    body.position.y = 0.72;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 8), skinMat);
+    head.position.y = 1.34;
+    group.add(body, head);
+    scene.add(group);
+  });
+}
+
 export default function Scene3DStage({
   characters = [],
   frame = 0,
@@ -598,6 +628,8 @@ export default function Scene3DStage({
   animal = '',
   veiculo = '',
   clima = '',
+  multidao = 0,
+  periodoDia = 'dia',
   width = 1920,
   height = 1080
 }) {
@@ -654,11 +686,16 @@ export default function Scene3DStage({
     }
     camera.lookAt(0, 1.18, 0);
 
-    // Iluminação cinematográfica 3 pontos (key + fill + rim)
-    const hemi = new THREE.HemisphereLight('#e4e4ec', '#22222c', 0.9);
+    // Etapa 6: Iluminação cinematográfica adaptativa (dia / entardecer / noite)
+    const luzDia = periodoDia === 'noite'
+      ? { hemiSky: '#3b4a7a', hemiGround: '#0c0d14', hemiInt: 0.42, keyColor: '#9ab4ff', keyInt: 1.35 }
+      : periodoDia === 'entardecer'
+        ? { hemiSky: '#f4a261', hemiGround: '#2b1e24', hemiInt: 0.72, keyColor: '#ffd29d', keyInt: 2.25 }
+        : { hemiSky: '#e4e4ec', hemiGround: '#22222c', hemiInt: 0.9, keyColor: '#ffffff', keyInt: 2.8 };
+    const hemi = new THREE.HemisphereLight(luzDia.hemiSky, luzDia.hemiGround, luzDia.hemiInt);
     scene.add(hemi);
 
-    const key = new THREE.DirectionalLight('#ffffff', 2.8);
+    const key = new THREE.DirectionalLight(luzDia.keyColor, luzDia.keyInt);
     key.position.set(3.2, 6.2, 4.4);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
@@ -675,6 +712,7 @@ export default function Scene3DStage({
     adicionarAnimal3D(scene, animal, frame, fps);
     adicionarVeiculo3D(scene, veiculo, frame, fps);
     adicionarClima3D(scene, clima, frame, fps);
+    adicionarMultidao3D(scene, multidao, frame, fps);
 
     // Personagens 3D reais articulados
     const count = Math.max(1, characters.length);
@@ -719,7 +757,7 @@ export default function Scene3DStage({
         else obj.material.dispose();
       }
     });
-  }, [characters, frame, fps, framesPerScene, action, expression, oradorId, dialogue, cameraTipo, props, animal, veiculo, clima, width, height]);
+  }, [characters, frame, fps, framesPerScene, action, expression, oradorId, dialogue, cameraTipo, props, animal, veiculo, clima, multidao, periodoDia, width, height]);
 
   return (
     <canvas

@@ -15,6 +15,7 @@ import SceneProps, { detectarPropsDaCena } from './SceneProps.jsx';
 import { identificarOrador } from './characterSchema.js';
 import { resolverTipoVideo } from './videoTemplates.js';
 import { obterFiltroCor, gerarParticulasDeterministicas } from './modules/vfx/postProcessing.js';
+import { interpolarEmocaoCena } from './modules/animation/actingEngine.js';
 import { construirCenarioPorDescricao } from './modules/worlds/worldBuilder.js';
 import { calcularVolumeMusicaComDucking, extrairJanelasVozDasCenas } from './modules/audio/audioMixer.js';
 
@@ -339,6 +340,9 @@ export default function VideoComposition({
             animal={activeScene?.animal || ''}
             veiculo={activeScene?.veiculo || ''}
             clima={activeScene?.clima || ''}
+            multidao={Number(activeScene?.multidao) || 0}
+            periodoDia={activeScene?.periodoDia || 'dia'}
+            emotionArc={activeScene?.emocaoInicio && activeScene?.emocaoFim ? interpolarEmocaoCena(activeScene.emocaoInicio, activeScene.emocaoFim, sceneFrame / Math.max(1, framesPerScene)) : null}
             width={width}
             height={height}
           />

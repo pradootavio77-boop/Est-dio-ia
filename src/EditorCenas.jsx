@@ -534,6 +534,23 @@ export default function EditorCenas({
                   <option value="neve">Neve</option>
                 </select>
               </div>
+              <div>
+                <label className="ms-label">Multidão 3D</label>
+                <select className="ms-select" value={Number(cena.multidao) || 0} onChange={e => atualizarCena(indice, 'multidao', Number(e.target.value) || 0)}>
+                  <option value={0}>Sem multidão</option>
+                  <option value={4}>Pequena (4)</option>
+                  <option value={8}>Média (8)</option>
+                  <option value={12}>Grande (12)</option>
+                </select>
+              </div>
+              <div>
+                <label className="ms-label">Período do dia</label>
+                <select className="ms-select" value={cena.periodoDia || 'dia'} onChange={e => atualizarCena(indice, 'periodoDia', e.target.value)}>
+                  <option value="dia">Dia</option>
+                  <option value="entardecer">Entardecer</option>
+                  <option value="noite">Noite</option>
+                </select>
+              </div>
             </div>
 
             <div style={{ marginBottom: 14 }}>
