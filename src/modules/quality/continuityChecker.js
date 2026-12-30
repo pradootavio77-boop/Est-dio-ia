@@ -1,3 +1,4 @@
+import { verificarConsistenciaIdentidade } from '../characters/presets.js';
 // Departamento 30 — Qualidade, Continuidade e Inteligência
 // Auditor local (custo $0) que verifica continuidade visual, câmera, falas, oradores e ritmo.
 
@@ -22,6 +23,10 @@ export function auditarContinuidadeProjeto({
   }
 
   let cameraAnterior = '';
+  let cenarioAnterior = '';
+  let periodoAnterior = '';
+  const vozesPorOrador = new Map();
+  const mapaPersonagens = new Map((Array.isArray(characters) ? characters : []).map(c => [String(c.id), c]));
   for (let i = 0; i < lista.length; i += 1) {
     const cena = lista[i] || {};
     const dur = Math.max(1, Number(sceneDurations[i] ?? cena.durationInSeconds) || 5);
@@ -64,6 +69,61 @@ export function auditarContinuidadeProjeto({
           cenaIndex: i,
           mensagem: `Cena ${num}: o orador selecionado não existe na lista de personagens do projeto.`
         });
+      }
+    }
+
+    // Etapa 5: continuidade de horário/período no mesmo cenário
+    const cenarioAtual = String(cena.cenarioDetalhado || '');
+    const periodoAtual = String(cena.periodoDia || '');
+    if (
+      cenarioAtual &&
+      cenarioAtual === cenarioAnterior &&
+      periodoAtual &&
+      periodoAnterior &&
+      periodoAtual !== periodoAnterior &&
+      cena.planoCamera !== 'flashback'
+    ) {
+      alertas.push({
+        nivel: 'warning',
+        codigo: 'SALTO_HORARIO',
+        cenaIndex: i,
+        mensagem: `Cena ${num}: mudança de horário (${periodoAnterior} → ${periodoAtual}) no mesmo cenário (${cenarioAtual}) sem transição/flashback.`
+      });
+    }
+    cenarioAnterior = cenarioAtual;
+    periodoAnterior = periodoAtual;
+
+    // Etapa 5: consistência de voz por orador
+    if (cena.speakerId && cena.voiceId) {
+      const spkKey = String(cena.speakerId);
+      const vozAnterior = vozesPorOrador.get(spkKey);
+      if (vozAnterior && vozAnterior !== cena.voiceId) {
+        alertas.push({
+          nivel: 'warning',
+          codigo: 'VOZ_ALTERADA',
+          cenaIndex: i,
+          mensagem: `Cena ${num}: a voz do orador mudou de "${vozAnterior}" para "${cena.voiceId}".`
+        });
+      } else {
+        vozesPorOrador.set(spkKey, cena.voiceId);
+      }
+    }
+
+    // Etapa 5: identidade visual persistente entre cenas (quando snapshot fornecido)
+    if (Array.isArray(cena.personagensSnapshot)) {
+      for (const snap of cena.personagensSnapshot) {
+        const base = mapaPersonagens.get(String(snap?.id || ''));
+        if (base) {
+          const res = verificarConsistenciaIdentidade(base, snap);
+          if (!res.consistente) {
+            alertas.push({
+              nivel: 'warning',
+              codigo: 'IDENTIDADE_VISUAL_DIVERGENTE',
+              cenaIndex: i,
+              mensagem: `Cena ${num}: ${base.name || base.id} mudou aparência (${res.divergencias.map(d => d.label).join(', ')}).`
+            });
+          }
+        }
       }
     }
 
