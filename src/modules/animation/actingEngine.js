@@ -117,3 +117,97 @@ export const ACOES_ATUACAO_COMPLETAS = [
   'assustar', 'pegar_objeto', 'conversar', 'comer', 'beber', 'dormir', 'cair',
   'subir', 'empurrar', 'carregar', 'abracar', 'bater_palma', 'telefonar', 'dirigir', 'olhar_mutuo'
 ];
+
+// Etapa 4 — Keyframes reutilizáveis e transição suave entre ações (2D/3D)
+export const ANIMACOES_KEYFRAMES_REUTILIZAVEIS = {
+  andar: [
+    { t: 0, bodyY: 0, armLeft: -22, armRight: 22, legLeft: 24, legRight: -24, tilt: 2 },
+    { t: 0.5, bodyY: -5, armLeft: 22, armRight: -22, legLeft: -24, legRight: 24, tilt: -2 },
+    { t: 1, bodyY: 0, armLeft: -22, armRight: 22, legLeft: 24, legRight: -24, tilt: 2 }
+  ],
+  correr: [
+    { t: 0, bodyY: -2, armLeft: -48, armRight: 48, legLeft: 44, legRight: -40, tilt: 10 },
+    { t: 0.5, bodyY: -12, armLeft: 48, armRight: -48, legLeft: -40, legRight: 44, tilt: 12 },
+    { t: 1, bodyY: -2, armLeft: -48, armRight: 48, legLeft: 44, legRight: -40, tilt: 10 }
+  ],
+  pular: [
+    { t: 0, bodyY: 0, armLeft: 0, armRight: 0, legLeft: 0, legRight: 0, tilt: 0 },
+    { t: 0.2, bodyY: 8, armLeft: -20, armRight: -20, legLeft: -12, legRight: 12, tilt: 4 },
+    { t: 0.55, bodyY: -36, armLeft: -110, armRight: -110, legLeft: 18, legRight: -14, tilt: -3 },
+    { t: 1, bodyY: 0, armLeft: 0, armRight: 0, legLeft: 0, legRight: 0, tilt: 0 }
+  ],
+  dancar: [
+    { t: 0, bodyY: 0, armLeft: -60, armRight: 20, legLeft: -10, legRight: 10, tilt: -8 },
+    { t: 0.5, bodyY: -8, armLeft: 20, armRight: -60, legLeft: 10, legRight: -10, tilt: 8 },
+    { t: 1, bodyY: 0, armLeft: -60, armRight: 20, legLeft: -10, legRight: 10, tilt: -8 }
+  ],
+  sentar: [
+    { t: 0, bodyY: 0, armLeft: 0, armRight: 0, legLeft: 0, legRight: 0, tilt: 0 },
+    { t: 1, bodyY: 24, armLeft: 14, armRight: 14, legLeft: 78, legRight: 78, tilt: -4 }
+  ],
+  levantar: [
+    { t: 0, bodyY: 24, armLeft: 14, armRight: 14, legLeft: 78, legRight: 78, tilt: -4 },
+    { t: 1, bodyY: 0, armLeft: 0, armRight: 0, legLeft: 0, legRight: 0, tilt: 0 }
+  ],
+  abracar: [
+    { t: 0, bodyY: 0, armLeft: 0, armRight: 0, legLeft: 0, legRight: 0, tilt: 0 },
+    { t: 0.5, bodyY: 2, armLeft: 65, armRight: -65, legLeft: 4, legRight: -4, tilt: 6 },
+    { t: 1, bodyY: 0, armLeft: 55, armRight: -55, legLeft: 0, legRight: 0, tilt: 4 }
+  ],
+  rir: [
+    { t: 0, bodyY: 0, armLeft: -10, armRight: 10, legLeft: 0, legRight: 0, tilt: -2 },
+    { t: 0.5, bodyY: -6, armLeft: -25, armRight: 25, legLeft: 0, legRight: 0, tilt: -8 },
+    { t: 1, bodyY: 0, armLeft: -10, armRight: 10, legLeft: 0, legRight: 0, tilt: -2 }
+  ],
+  chorar: [
+    { t: 0, bodyY: 2, armLeft: 40, armRight: -40, legLeft: 0, legRight: 0, tilt: 10 },
+    { t: 0.5, bodyY: 6, armLeft: 48, armRight: -48, legLeft: 0, legRight: 0, tilt: 14 },
+    { t: 1, bodyY: 2, armLeft: 40, armRight: -40, legLeft: 0, legRight: 0, tilt: 10 }
+  ],
+  assustar: [
+    { t: 0, bodyY: 0, armLeft: 0, armRight: 0, legLeft: 0, legRight: 0, tilt: 0 },
+    { t: 0.35, bodyY: -14, armLeft: -85, armRight: 85, legLeft: -10, legRight: 10, tilt: -10 },
+    { t: 1, bodyY: -4, armLeft: -45, armRight: 45, legLeft: -4, legRight: 4, tilt: -4 }
+  ],
+  conversar: [
+    { t: 0, bodyY: 0, armLeft: 12, armRight: -16, legLeft: 0, legRight: 0, tilt: 2 },
+    { t: 0.5, bodyY: -2, armLeft: -18, armRight: 24, legLeft: 0, legRight: 0, tilt: -3 },
+    { t: 1, bodyY: 0, armLeft: 12, armRight: -16, legLeft: 0, legRight: 0, tilt: 2 }
+  ],
+  pegar_objeto: [
+    { t: 0, bodyY: 0, armLeft: 0, armRight: 0, legLeft: 0, legRight: 0, tilt: 0 },
+    { t: 0.5, bodyY: 10, armLeft: 10, armRight: 64, legLeft: 10, legRight: -10, tilt: 14 },
+    { t: 1, bodyY: 0, armLeft: 12, armRight: 38, legLeft: 0, legRight: 0, tilt: 2 }
+  ]
+};
+
+export function interpolarTransicaoAcao(poseA = {}, poseB = {}, progresso = 0) {
+  const e = easeInOutCubic(progresso);
+  const campos = new Set([...Object.keys(poseA || {}), ...Object.keys(poseB || {})]);
+  const resultado = {};
+  for (const k of campos) {
+    if (k === 't') continue;
+    const va = Number(poseA?.[k] ?? 0);
+    const vb = Number(poseB?.[k] ?? 0);
+    resultado[k] = Number((va + (vb - va) * e).toFixed(3));
+  }
+  return resultado;
+}
+
+export function avaliarKeyframeReutilizavel(acao = 'conversar', progresso = 0) {
+  const lista = ANIMACOES_KEYFRAMES_REUTILIZAVEIS[String(acao || '').toLowerCase()]
+    || ANIMACOES_KEYFRAMES_REUTILIZAVEIS.conversar;
+  const t = Math.max(0, Math.min(1, Number(progresso) || 0));
+  if (lista.length === 1 || t <= lista[0].t) return interpolarTransicaoAcao(lista[0], lista[0], 0);
+  if (t >= lista[lista.length - 1].t) return interpolarTransicaoAcao(lista[lista.length - 1], lista[lista.length - 1], 0);
+
+  for (let i = 0; i < lista.length - 1; i++) {
+    const a = lista[i];
+    const b = lista[i + 1];
+    if (t >= a.t && t <= b.t) {
+      const localT = (t - a.t) / Math.max(0.0001, b.t - a.t);
+      return interpolarTransicaoAcao(a, b, localT);
+    }
+  }
+  return interpolarTransicaoAcao(lista[0], lista[0], 0);
+}
