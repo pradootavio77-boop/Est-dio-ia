@@ -20,6 +20,7 @@ import {
 import { planejarDirecaoCenas } from './modules/direction/directorEngine.js';
 import { auditarContinuidadeProjeto } from './modules/quality/continuityChecker.js';
 import { MultitrackControlsBar } from './features/studio/MultitrackControlsBar.jsx';
+import { CENARIOS_DETALHADOS, PLANOS_CAMERA } from './modules/worlds/detailedScenes.js';
 
 export default function EditorCenas({
   cenas = [],
@@ -549,6 +550,41 @@ export default function EditorCenas({
                   <option value="dia">Dia</option>
                   <option value="entardecer">Entardecer</option>
                   <option value="noite">Noite</option>
+                </select>
+              </div>
+              <div>
+                <label className="ms-label">Cenário detalhado</label>
+                <select className="ms-select" value={cena.cenarioDetalhado || ''} onChange={e => atualizarCena(indice, 'cenarioDetalhado', e.target.value)}>
+                  <option value="">Automático (pelo texto)</option>
+                  {Object.values(CENARIOS_DETALHADOS).map(c => (
+                    <option key={c.id} value={c.id}>{c.nome}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="ms-label">Plano de câmera</label>
+                <select className="ms-select" value={cena.planoCamera || 'plano_medio'} onChange={e => atualizarCena(indice, 'planoCamera', e.target.value)}>
+                  {Object.values(PLANOS_CAMERA).map(pl => (
+                    <option key={pl.id} value={pl.id}>{pl.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="ms-label">Emoção inicial (arco)</label>
+                <select className="ms-select" value={cena.emocaoInicio || ''} onChange={e => atualizarCena(indice, 'emocaoInicio', e.target.value)}>
+                  <option value="">Usar expressão fixa</option>
+                  {EXPRESSOES_DISPONIVEIS.map(ex => (
+                    <option key={`ini-${ex.id || ex}`} value={ex.id || ex}>{ex.label || ex}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="ms-label">Emoção final (arco)</label>
+                <select className="ms-select" value={cena.emocaoFim || ''} onChange={e => atualizarCena(indice, 'emocaoFim', e.target.value)}>
+                  <option value="">Usar expressão fixa</option>
+                  {EXPRESSOES_DISPONIVEIS.map(ex => (
+                    <option key={`fim-${ex.id || ex}`} value={ex.id || ex}>{ex.label || ex}</option>
+                  ))}
                 </select>
               </div>
             </div>

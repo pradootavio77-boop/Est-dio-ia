@@ -17,7 +17,7 @@ import { resolverTipoVideo } from './videoTemplates.js';
 import { obterFiltroCor, gerarParticulasDeterministicas } from './modules/vfx/postProcessing.js';
 import { interpolarEmocaoCena } from './modules/animation/actingEngine.js';
 import { construirCenarioPorDescricao } from './modules/worlds/worldBuilder.js';
-import { segmentarLegendaPalavraPorPalavra } from './modules/worlds/detailedScenes.js';
+import { calcularTransformCamera, resolverCenarioDetalhado, segmentarLegendaPalavraPorPalavra } from './modules/worlds/detailedScenes.js';
 import { calcularVolumeMusicaComDucking, extrairJanelasVozDasCenas } from './modules/audio/audioMixer.js';
 
 function AudioClipTrack({ clip, janelasVoz = [], fps = 30 }) {
@@ -291,7 +291,9 @@ export default function VideoComposition({
     ? (legendaExterna || activeScene?.legendaCustom || dialogueBody || '')
     : '';
 
-  const sceneBg = activeScene?.background || background || '#0c0c10';
+  const cenarioDetalhado = resolverCenarioDetalhado(activeScene?.cenarioDetalhado || `${activeScene?.name || ''} ${activeScene?.description || ''}`);
+  const transformPlanoCamera = calcularTransformCamera({ plano: activeScene?.planoCamera || cenarioDetalhado?.planoPadrao || 'plano_medio', progresso: progress });
+  const sceneBg = activeScene?.background || cenarioDetalhado?.gradienteFundo || background || '#0c0c10';
   const prevSceneBg = prevScene?.background || background || '#0c0c10';
   const barHeight = isVertical ? 64 : isCinematografico ? 78 : 48;
   const charHeight = isVertical ? 520 : isSquare ? 400 : 445;
@@ -302,6 +304,14 @@ export default function VideoComposition({
 
   return (
     <AbsoluteFill style={{ background: sceneBg, overflow: 'hidden', fontFamily: 'system-ui, -apple-system, sans-serif', filter: obterFiltroCor(activeScene?.colorGrade || colorGrade).cssFilter }}>
+      {cenarioDetalhado && (
+        <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', transform: transformPlanoCamera.cssTransform, transformOrigin: 'center center' }}>
+          <div style={{ position: 'absolute', inset: -16, background: cenarioDetalhado.gradienteFundo, filter: `blur(${cenarioDetalhado.blurFundoPx}px)` }} />
+          <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '28%', background: cenarioDetalhado.gradienteChao }} />
+          <div style={{ position: 'absolute', inset: 0, background: `radial-gradient(ellipse at 72% 18%, ${cenarioDetalhado.corLuzSolar} 0%, transparent 62%)` }} />
+          <div style={{ position: 'absolute', left: '50%', bottom: isVertical ? '18%' : '12%', width: isVertical ? '54%' : '34%', height: isVertical ? 48 : 34, transform: 'translateX(-50%)', borderRadius: '50%', background: cenarioDetalhado.sombraChao, filter: 'blur(14px)' }} />
+        </div>
+      )}
       {/* Faixas de áudio com fade-in/fade-out e ducking automático (voz + música Sonic + SFX) */}
       {(() => {
         const janelasVoz = extrairJanelasVozDasCenas(scenes, Array.isArray(sceneDurations) ? sceneDurations : []);
