@@ -37,3 +37,57 @@ export function normalizarVolumesAudio({ voz = 1, sfx = 0.7, musica = 0.22 } = {
     musica: clamp(musica)
   };
 }
+
+// Etapa 7 — Dublagem multilíngue, controle por cena e curva labial determinística
+export const IDIOMAS_DUBLAGEM = [
+  { code: 'pt-BR', label: 'Português (Brasil)' },
+  { code: 'en-US', label: 'Inglês (EUA)' },
+  { code: 'es-ES', label: 'Espanhol' },
+  { code: 'fr-FR', label: 'Francês' },
+  { code: 'it-IT', label: 'Italiano' },
+  { code: 'de-DE', label: 'Alemão' }
+];
+
+export function ajustarConfigAudioCena({
+  voiceId = 'pt-br-narrador',
+  idioma = 'pt-BR',
+  velocidade = 1.0,
+  volumeVoz = 1.0,
+  volumeMusica = 0.22,
+  sfxId = ''
+} = {}) {
+  const clamp = (v, min, max) => Number(Math.max(min, Math.min(max, Number(v) || 0)).toFixed(2));
+  const langOk = IDIOMAS_DUBLAGEM.some(i => i.code === idioma) ? idioma : 'pt-BR';
+  return {
+    voiceId: String(voiceId || 'pt-br-narrador'),
+    idioma: langOk,
+    velocidade: clamp(velocidade || 1, 0.5, 2.0),
+    volumeVoz: clamp(volumeVoz, 0, 1),
+    volumeMusica: clamp(volumeMusica, 0, 1),
+    sfxId: String(sfxId || '')
+  };
+}
+
+/**
+ * Gera curva labial determinística (0..1) baseada no texto para sincronização
+ * quando não há arquivo de áudio/waveform externo disponível.
+ */
+export function gerarCurvaLabialSimples(texto = '', { fps = 30, duracaoSeg = 4 } = {}) {
+  const limpo = String(texto || '').trim();
+  const totalFrames = Math.max(1, Math.round(Math.max(1, Number(fps) || 30) * Math.max(0.5, Number(duracaoSeg) || 4)));
+  if (!limpo) return Array(totalFrames).fill(0);
+  const chars = limpo.toLowerCase();
+  const curva = [];
+  for (let f = 0; f < totalFrames; f++) {
+    const idx = Math.floor((f / totalFrames) * chars.length);
+    const ch = chars[idx] || ' ';
+    if (/[\s.,!?;:]/.test(ch)) {
+      curva.push(0);
+    } else if (/[aáàãâeéêiíoóôõuú]/.test(ch)) {
+      curva.push(Number((0.72 + Math.sin(f * 0.65) * 0.22).toFixed(3)));
+    } else {
+      curva.push(Number((0.28 + Math.abs(Math.sin(f * 0.4)) * 0.2).toFixed(3)));
+    }
+  }
+  return curva;
+}

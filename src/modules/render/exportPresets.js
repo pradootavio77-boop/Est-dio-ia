@@ -42,3 +42,31 @@ export function validarSaidaFfprobe(probe = {}, perfil = PERFIS_EXPORTACAO.fullh
   }
   return { valido: motivos.length === 0, motivos };
 }
+
+// Etapa 9 — Validação unificada de exportação (MP4 servidor vs WebM navegador gratuito)
+export const FORMATOS_EXPORTACAO = ['mp4', 'webm'];
+
+export function validarConfiguracaoExportacao({
+  perfilId = 'fullhd_1080p',
+  formato = 'webm',
+  fps = 30,
+  duracaoSeg = 60
+} = {}) {
+  const fmt = FORMATOS_EXPORTACAO.includes(String(formato || '').toLowerCase())
+    ? String(formato).toLowerCase()
+    : 'webm';
+  const resolvido = resolverPerfilExportacao({ perfilId, fps, duracaoSeg });
+  const avisos = [];
+  if (fmt === 'mp4') {
+    avisos.push('MP4 requer o backend Node/FFmpeg publicado e configurado em VITE_VOICE_API_URL.');
+  } else {
+    avisos.push('WebM roda gratuitamente no navegador (MediaRecorder), sem consumir cota do servidor.');
+  }
+  return {
+    ...resolvido,
+    extensao: fmt,
+    formato: fmt,
+    execucaoLocalGratuita: fmt === 'webm',
+    avisos
+  };
+}
