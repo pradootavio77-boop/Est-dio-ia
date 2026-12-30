@@ -1787,6 +1787,7 @@ export default function App({ userId } = {}) {
 
           <StudioDirectionPanel
             cenas={cenas}
+            personagens={personagensDaHistoria}
             onApplyPreset={atualizadas => atualizarCenasEditadas(atualizadas)}
             onNotify={setMensagem}
           />

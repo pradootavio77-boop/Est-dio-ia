@@ -3,8 +3,10 @@ import { MOVIMENTOS_CAMERA, PRESETS_LENTE } from '../../modules/direction/cinema
 import { BIBLIOTECA_MUNDOS } from '../../modules/worlds/worldLibrary.js';
 import { TRANSICOES_DISPONIVEIS } from '../../modules/vfx/transitions.js';
 import { PRESETS_COR } from '../../modules/vfx/postProcessing.js';
+import { construirRegistroContinuidade } from '../../modules/direction/aiActingDirector.js';
+import { avaliarQualidadeAnimacaoCena } from '../../modules/quality/animationSceneEvaluator.js';
 
-export function StudioDirectionPanel({ cenas = [], onApplyPreset, onNotify }) {
+export function StudioDirectionPanel({ cenas = [], personagens = [], onApplyPreset, onNotify }) {
   const [movimento, setMovimento] = useState('zoom_in');
   const [lente, setLente] = useState('normal');
   const [mundoId, setMundoId] = useState(BIBLIOTECA_MUNDOS[0]?.id || '');
@@ -24,6 +26,28 @@ export function StudioDirectionPanel({ cenas = [], onApplyPreset, onNotify }) {
     }));
     onApplyPreset?.(atualizadas);
     onNotify?.(`Direção aplicada em ${atualizadas.length} cena(s): ${movimento}, lente ${lente}, cor ${corPreset}.`);
+  }
+
+  function dirigirAtuacaoEContinuidade() {
+    if (!cenas.length) return;
+    const reg = construirRegistroContinuidade(cenas, personagens);
+    const atualizadas = cenas.map((cena, i) => {
+      const dir = reg.cenas[i] || {};
+      return {
+        ...cena,
+        oradorId: dir.oradorId ?? cena.oradorId,
+        ouvinteId: dir.ouvinteId ?? cena.ouvinteId,
+        gestoOrador: dir.gestoOrador ?? cena.gestoOrador,
+        expression: dir.emocao || cena.expression,
+        periodoDia: dir.continuidadeSaida?.periodoDia || cena.periodoDia || 'dia'
+      };
+    });
+    const alertasTotais = atualizadas.reduce(
+      (acc, cena) => acc + avaliarQualidadeAnimacaoCena(cena).alertas.length,
+      0
+    );
+    onApplyPreset?.(atualizadas);
+    onNotify?.(`Atuação e continuidade aplicadas em ${atualizadas.length} cena(s) (${alertasTotais} alerta(s) de revisão).`);
   }
 
   return (
@@ -73,7 +97,7 @@ export function StudioDirectionPanel({ cenas = [], onApplyPreset, onNotify }) {
           </select>
         </label>
       </div>
-      <div style={{ marginTop: 10 }}>
+      <div style={{ marginTop: 10, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         <button
           type="button"
           className="ms-btn ms-btn-secondary"
@@ -82,6 +106,15 @@ export function StudioDirectionPanel({ cenas = [], onApplyPreset, onNotify }) {
           style={{ minHeight: 40 }}
         >
           Aplicar direção e VFX nas cenas ({cenas.length})
+        </button>
+        <button
+          type="button"
+          className="ms-btn ms-btn-secondary"
+          disabled={!cenas.length}
+          onClick={dirigirAtuacaoEContinuidade}
+          style={{ minHeight: 40 }}
+        >
+          Dirigir atuação e continuidade
         </button>
       </div>
     </details>

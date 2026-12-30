@@ -29,6 +29,7 @@ import { exportarLegendasVtt } from '../../src/modules/editor/proEditorOps.js';
 import { calcularSaudeOperacional } from '../../src/modules/saas/platformOps.js';
 import { MAPA_ARQUITETURA, resumirMapaArquitetura } from '../../src/modules/studio/systemRegistry.js';
 import { avaliarMetaCapacidadeDiaria } from '../capacityEvaluator.js';
+import { criarStoreRateLimitDistribuido } from '../middleware/distributedRateLimit.js';
 import { diagnosticarProvedoresTts } from '../ttsService.js';
 import { PRESETS_EMOCAO_VOZ } from '../../src/modules/audio/audioMixer.js';
 
@@ -126,7 +127,8 @@ export function registerStudioMetaRoutes(app, {
         (process.env.BYOK_VAULT_SECRET && process.env.BYOK_VAULT_SECRET.length >= 16) ||
         (process.env.AI_ENCRYPTION && process.env.AI_ENCRYPTION.length >= 16)
       ),
-      aiEncryptionConfigurado: Boolean(process.env.AI_ENCRYPTION && process.env.AI_ENCRYPTION.length >= 16)
+      aiEncryptionConfigurado: Boolean(process.env.AI_ENCRYPTION && process.env.AI_ENCRYPTION.length >= 16),
+      rateLimitDistribuido: criarStoreRateLimitDistribuido().diagnosticar()
     });
   });
 
