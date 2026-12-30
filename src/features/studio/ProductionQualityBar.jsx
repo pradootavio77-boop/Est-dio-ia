@@ -1,12 +1,23 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { avaliarScoreQualidadeFinal } from '../../modules/studio/cinemaPipeline.js';
 import { PERFIS_EXPORTACAO, FPS_SUPORTADOS, resolverPerfilExportacao } from '../../modules/render/exportPresets.js';
 import { gerarBlocosLegenda } from '../../modules/subtitles/subtitleEngine.js';
 import { exportarLegendasVtt } from '../../modules/editor/proEditorOps.js';
+import {
+  baixarBlobNoNavegador,
+  detectarSuporteExportNavegador,
+  exportarCanvasWebM,
+  localizarCanvasExportavel
+} from '../../modules/render/browserExport.js';
 
 export function ProductionQualityBar({ cenas = [], sceneDurations = [], personagens = [] }) {
   const [perfilId, setPerfilId] = useState('fullhd_1080p');
   const [fpsExport, setFpsExport] = useState(30);
+  const [exportandoLocal, setExportandoLocal] = useState(false);
+  const [progressoLocal, setProgressoLocal] = useState(0);
+  const [statusLocal, setStatusLocal] = useState('');
+  const abortRef = useRef(null);
+
   if (!Array.isArray(cenas) || !cenas.length) return null;
 
   const avaliacao = avaliarScoreQualidadeFinal({
@@ -24,12 +35,48 @@ export function ProductionQualityBar({ cenas = [], sceneDurations = [], personag
     const blocos = gerarBlocosLegenda({ scenes: cenas, sceneDurations });
     const conteudo = exportarLegendasVtt(blocos);
     const blob = new Blob([conteudo], { type: 'text/vtt;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'legendas-motion-studio.vtt';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    baixarBlobNoNavegador(blob, 'legendas-motion-studio.vtt');
+  }
+
+  async function exportarNoNavegador() {
+    const suporte = detectarSuporteExportNavegador();
+    if (!suporte.suportaWebM) {
+      setStatusLocal(suporte.motivoIndisponivel || 'Exportação local indisponível neste navegador.');
+      return;
+    }
+    const canvas = localizarCanvasExportavel();
+    if (!canvas) {
+      setStatusLocal('Abra a prévia visual da cena (canvas) antes de exportar no navegador.');
+      return;
+    }
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setExportandoLocal(true);
+    setProgressoLocal(0);
+    setStatusLocal('Gravando prévia no navegador (sem cota de servidor)...');
+
+    try {
+      const resultado = await exportarCanvasWebM(canvas, {
+        fps: fpsExport,
+        duracaoSegundos: Math.max(1, duracaoTotal),
+        titulo: cenas[0]?.titulo || 'motion-studio-video',
+        signal: controller.signal,
+        onProgress: setProgressoLocal
+      });
+      baixarBlobNoNavegador(resultado.blob, resultado.nomeArquivo);
+      const mb = (resultado.bytes / (1024 * 1024)).toFixed(2);
+      setStatusLocal(`WebM exportado grátis (${mb} MB) — sem uso de cota.`);
+    } catch (erro) {
+      setStatusLocal(erro?.message || 'Não foi possível exportar no navegador.');
+    } finally {
+      abortRef.current = null;
+      setExportandoLocal(false);
+    }
+  }
+
+  function cancelarExportacaoLocal() {
+    abortRef.current?.abort();
   }
 
   return (
@@ -85,14 +132,41 @@ export function ProductionQualityBar({ cenas = [], sceneDurations = [], personag
           <strong>Est.:</strong> ~{perfilExport.tamanhoEstimadoMb} MB ({perfilExport.framesTotais} frames)
         </span>
       </div>
-      <button
-        type="button"
-        className="ms-btn ms-btn-secondary"
-        style={{ minHeight: 38, padding: '6px 12px' }}
-        onClick={baixarVtt}
-      >
-        Baixar WebVTT
-      </button>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+        {!exportandoLocal ? (
+          <button
+            type="button"
+            className="ms-btn ms-btn-secondary"
+            style={{ minHeight: 38, padding: '6px 12px' }}
+            onClick={exportarNoNavegador}
+            title="Exporta direto no navegador sem usar fila ou cota do servidor"
+          >
+            Exportar grátis (WebM)
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="ms-btn ms-btn-secondary"
+            style={{ minHeight: 38, padding: '6px 12px' }}
+            onClick={cancelarExportacaoLocal}
+          >
+            Cancelar ({progressoLocal}%)
+          </button>
+        )}
+        <button
+          type="button"
+          className="ms-btn ms-btn-secondary"
+          style={{ minHeight: 38, padding: '6px 12px' }}
+          onClick={baixarVtt}
+        >
+          Baixar WebVTT
+        </button>
+      </div>
+      {statusLocal && (
+        <div style={{ width: '100%', fontSize: 11, color: '#cbd5e1' }}>
+          {statusLocal}
+        </div>
+      )}
     </div>
   );
 }

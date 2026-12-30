@@ -1278,25 +1278,36 @@ app.post('/api/render/jobs', exigirUsuarioMidia, limiterRenderJobs, async (req, 
         cota: checagemCota
       });
     }
+    const userIdCota = req.usuarioId || null;
     const { job } = await enfileirarRender(
       opcoes,
       {
-        userId: req.usuarioId || null,
+        userId: userIdCota,
         onUpdate: persistirJobRender,
         onClaim: claimRenderJob,
-        onFinalize: finalizarRenderPersistente
+        onFinalize: async (jobFinal, resultadoFinal, internalFinal) => {
+          await finalizarRenderPersistente(jobFinal, resultadoFinal, internalFinal);
+          // Só debita a cota diária após conclusão persistida com sucesso.
+          try {
+            await cotaRenderDiaria.registrar({ userId: userIdCota, ...opcoes });
+          } catch (erroCota) {
+            console.warn('Falha ao registrar cota após conclusão:', erroCota?.message || erroCota);
+          }
+        }
       }
     );
-    const registroCota = await cotaRenderDiaria.registrar({ userId: req.usuarioId || null, ...opcoes });
 
     return res.status(202).json({
       sucesso: true,
       mensagem: 'Renderização adicionada à fila.',
       job,
       cota: {
-        origem: registroCota.origem,
-        usadosHoje: registroCota.total,
-        usados3DHoje: registroCota.total3D
+        origem: checagemCota.origem,
+        usadosHoje: checagemCota.usadosHoje,
+        usados3DHoje: checagemCota.usados3DHoje,
+        restantesTotal: checagemCota.restantesTotal,
+        restantes3D: checagemCota.restantes3D,
+        contabilizadaNaConclusao: true
       }
     });
   } catch (erro) {
