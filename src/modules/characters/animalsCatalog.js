@@ -45,3 +45,10 @@ export function calcularPoseAcaoAnimal(acao = 'andar', frame = 0, fps = 30) {
   }
   return { acao: 'andar', velocidade: 1.0, escalaY: 1.0, offsetY: Number((-Math.abs(Math.sin(t * 5)) * 4).toFixed(2)), inclinacaoDeg: Number((Math.sin(t * 5) * 1.8).toFixed(2)), respiracao: 0 };
 }
+
+export const CRIATURAS_FANTASTICAS_ANIMAIS = [
+  { id: 'fenix', nome: 'Fênix', especieCiclo: 'passaro', categoria: 'fantastico', emoji: '🔥', corPadrao: '#f97316', acoes: ACOES_ANIMAL, modeloGlb: '/models/creatures/fenix.glb' },
+  { id: 'pegaso', nome: 'Pégaso', especieCiclo: 'cavalo', categoria: 'fantastico', emoji: '🦄', corPadrao: '#e0f2fe', acoes: ACOES_ANIMAL, modeloGlb: '/models/creatures/pegaso.glb' },
+  { id: 'grifo', nome: 'Grifo', especieCiclo: 'leao', categoria: 'fantastico', emoji: '🦅', corPadrao: '#eab308', acoes: ACOES_ANIMAL, modeloGlb: '/models/creatures/grifo.glb' },
+  { id: 'dragao_comp', nome: 'Dragão Companheiro', especieCiclo: 'cao', categoria: 'fantastico', emoji: '🐉', corPadrao: '#16a34a', acoes: ACOES_ANIMAL, modeloGlb: '/models/creatures/dragao_comp.glb' }
+];

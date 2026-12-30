@@ -22,7 +22,19 @@ export const CATALOGO_OBJETOS = [
   { id: 'trator', nome: 'Trator', categoria: 'veiculo', emoji: '🚜', interativo: true, animavel: true, tipoVeiculo: 'trator' },
   { id: 'bicicleta', nome: 'Bicicleta', categoria: 'veiculo', emoji: '🚲', interativo: true, animavel: true, tipoVeiculo: 'bicicleta' },
   { id: 'barco', nome: 'Barco', categoria: 'veiculo', emoji: '⛵', interativo: true, animavel: true, tipoVeiculo: 'barco' },
-  { id: 'aviao', nome: 'Avião', categoria: 'veiculo', emoji: '✈️', interativo: true, animavel: true, tipoVeiculo: 'aviao' }
+  { id: 'aviao', nome: 'Avião', categoria: 'veiculo', emoji: '✈️', interativo: true, animavel: true, tipoVeiculo: 'aviao' },
+  // Históricos
+  { id: 'espada', nome: 'Espada Medieval', categoria: 'historico', emoji: '⚔️', interativo: true, animavel: false },
+  { id: 'escudo', nome: 'Escudo Antigo', categoria: 'historico', emoji: '🛡️', interativo: true, animavel: false },
+  { id: 'pergaminho', nome: 'Pergaminho', categoria: 'historico', emoji: '📜', interativo: true, animavel: false },
+  { id: 'tocha', nome: 'Tocha', categoria: 'historico', emoji: '🔥', interativo: true, animavel: true, estados: ['apagada', 'acesa'] },
+  { id: 'bau_tesouro', nome: 'Baú de Tesouro', categoria: 'historico', emoji: '🧰', interativo: true, animavel: true, estados: ['fechado', 'aberto'] },
+  // Futuristas
+  { id: 'holograma', nome: 'Holograma', categoria: 'futurista', emoji: '🔷', interativo: true, animavel: true, estados: ['inativo', 'ativo'] },
+  { id: 'nave_espacial', nome: 'Nave Espacial', categoria: 'futurista', emoji: '🚀', interativo: true, animavel: true, tipoVeiculo: 'nave' },
+  { id: 'drone', nome: 'Drone', categoria: 'futurista', emoji: '🛸', interativo: true, animavel: true, tipoVeiculo: 'drone' },
+  { id: 'painel_cyber', nome: 'Painel Futurista', categoria: 'futurista', emoji: '🖥️', interativo: true, animavel: false },
+  { id: 'capsula_tempo', nome: 'Cápsula do Tempo', categoria: 'futurista', emoji: '🛰️', interativo: true, animavel: false }
 ];
 
 export function buscarObjetosCatalogo(query = '', categoria = '') {

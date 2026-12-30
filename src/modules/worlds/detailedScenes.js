@@ -428,3 +428,46 @@ export const FORMATO_VERTICAL_PADRAO = {
   width: 1080,
   height: 1920
 };
+
+export function buscarCenariosDetalhados(query = '') {
+  const q = normalizarTextoBusca(query).trim();
+  const todos = Object.values(CENARIOS_DETALHADOS);
+  if (!q) return todos;
+  return todos.filter(c =>
+    normalizarTextoBusca(`${c.id} ${c.nome} ${(c.palavrasChave || []).join(' ')} ${(c.elementos || []).join(' ')}`).includes(q)
+  );
+}
+
+export const CLIMAS_CENARIO = ['limpo', 'chuva', 'neve', 'neblina', 'tempestade'];
+export const HORARIOS_CENARIO = ['dia', 'entardecer', 'noite', 'madrugada'];
+
+export function aplicarAtmosferaCenario(cenario, { periodo = 'dia', clima = 'limpo' } = {}) {
+  if (!cenario) return null;
+  const h = HORARIOS_CENARIO.includes(String(periodo || 'dia').toLowerCase())
+    ? String(periodo || 'dia').toLowerCase()
+    : 'dia';
+  const c = CLIMAS_CENARIO.includes(String(clima || 'limpo').toLowerCase())
+    ? String(clima || 'limpo').toLowerCase()
+    : 'limpo';
+
+  const base = h === 'noite'
+    ? aplicarPeriodoDiaNoite(cenario, 'noite')
+    : h === 'entardecer'
+      ? { ...cenario, periodo: 'entardecer', corLuzSolar: 'rgba(251, 146, 60, 0.34)', sombraChao: 'rgba(42, 18, 8, 0.44)', filtroPeriodo: 'sepia(0.28) saturate(1.18) brightness(0.92)' }
+      : h === 'madrugada'
+        ? { ...cenario, periodo: 'madrugada', corLuzSolar: 'rgba(99, 102, 241, 0.18)', sombraChao: 'rgba(2, 6, 23, 0.62)', filtroPeriodo: 'brightness(0.52) contrast(1.08) hue-rotate(-20deg)' }
+        : aplicarPeriodoDiaNoite(cenario, 'dia');
+
+  const filtroClima = c === 'chuva'
+    ? 'brightness(0.86) saturate(0.8)'
+    : c === 'neve'
+      ? 'brightness(1.06) saturate(0.75)'
+      : c === 'neblina'
+        ? 'contrast(0.88) brightness(1.02)'
+        : c === 'tempestade'
+          ? 'brightness(0.68) contrast(1.18) saturate(0.72)'
+          : 'none';
+
+  const combinado = [base.filtroPeriodo, filtroClima].filter(f => f && f !== 'none').join(' ') || 'none';
+  return { ...base, clima: c, filtroAtmosfera: combinado };
+}
