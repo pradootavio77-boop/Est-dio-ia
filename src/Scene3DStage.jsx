@@ -8,6 +8,10 @@ import {
 } from './characterSchema.js';
 import { obterMaterialPBR } from './modules/characters/presets.js';
 import { calcularPoseCorporal } from './modules/animation/motionEngine.js';
+import {
+  calcularCicloAnimal,
+  calcularMovimentoVeiculo
+} from './modules/animation/extendedKinematics.js';
 
 function criarMaterial(color, roughness = 0.52, metalness = 0.08, extra = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
@@ -470,6 +474,116 @@ function aplicarAnimacao3D(rig, { action, expression, frame, fps, index, talking
  * Palco 3D REAL (Three.js / WebGL) renderizado quadro a quadro dentro do MP4 Remotion.
  * Determinístico por `frame` (usa useLayoutEffect + gl.finish para captura síncrona no Chromium).
  */
+
+// Etapa 3: Animal 3D procedural animado (cao/gato/cavalo/passaro)
+function adicionarAnimal3D(scene, especie, frame, fps) {
+  if (!especie) return;
+  const ciclo = calcularCicloAnimal({ especie, frame, fps });
+  const root = new THREE.Group();
+  root.position.set(2.15, 0, 0.35);
+  root.rotation.y = -0.35;
+
+  const furColor = especie === 'gato' ? '#7a7d87' : especie === 'cavalo' ? '#5c3c24' : especie === 'passaro' ? '#2c78b8' : '#a87643';
+  const bodyMat = criarMaterial(furColor, 0.72, 0.04);
+
+  if (especie === 'passaro') {
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 12), bodyMat);
+    body.position.y = 2.1 + ciclo.alturaVoo;
+    const wingGeo = new THREE.BoxGeometry(0.38, 0.03, 0.16);
+    const wingL = new THREE.Mesh(wingGeo, bodyMat);
+    wingL.position.set(-0.22, body.position.y, 0);
+    wingL.rotation.z = ciclo.asaEsq;
+    const wingR = new THREE.Mesh(wingGeo, bodyMat);
+    wingR.position.set(0.22, body.position.y, 0);
+    wingR.rotation.z = ciclo.asaDir;
+    root.add(body, wingL, wingR);
+    scene.add(root);
+    return;
+  }
+
+  const scale = especie === 'cavalo' ? 1.35 : especie === 'gato' ? 0.78 : 1.0;
+  root.scale.setScalar(scale);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.32, 0.76), bodyMat);
+  body.position.y = 0.52;
+  body.castShadow = true;
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.26, 0.3), bodyMat);
+  head.position.set(0, 0.68, 0.44);
+  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.38, 8), bodyMat);
+  tail.position.set(0, 0.66, -0.46);
+  tail.rotation.x = -0.6 + ciclo.cauda * 0.45;
+  tail.rotation.z = ciclo.cauda * 0.6;
+  root.add(body, head, tail);
+
+  const legGeo = new THREE.CylinderGeometry(0.05, 0.045, 0.38, 8);
+  const legs = [
+    [-0.12, 0.22, 0.26, ciclo.pataDiantEsq],
+    [0.12, 0.22, 0.26, ciclo.pataDiantDir],
+    [-0.12, 0.22, -0.26, ciclo.pataTrasEsq],
+    [0.12, 0.22, -0.26, ciclo.pataTrasDir]
+  ];
+  for (const [lx, ly, lz, rot] of legs) {
+    const leg = new THREE.Mesh(legGeo, bodyMat);
+    leg.position.set(lx, ly, lz);
+    leg.rotation.x = rot;
+    root.add(leg);
+  }
+  scene.add(root);
+}
+
+// Etapa 3: Veículo 3D procedural com rodas girando e suspensão ativa
+function adicionarVeiculo3D(scene, tipo, frame, fps) {
+  if (!tipo) return;
+  const mov = calcularMovimentoVeiculo({ tipo, frame, fps, velocidadeMs: 4 });
+  const root = new THREE.Group();
+  const loopX = -3.8 + (mov.distanciaM % 7.6);
+  root.position.set(loopX, mov.suspensaoY, -2.1);
+
+  const chassisMat = criarMaterial('#2b5c8f', 0.35, 0.55);
+  const tireMat = criarMaterial('#151518', 0.85, 0.1);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.52, 0.88), chassisMat);
+  body.position.y = 0.5;
+  body.castShadow = true;
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.42, 0.8), criarMaterial('#1d2838', 0.2, 0.6));
+  cabin.position.set(-0.1, 0.92, 0);
+  root.add(body, cabin);
+
+  const wheelGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.14, 14);
+  wheelGeo.rotateX(Math.PI / 2);
+  for (const [wx, wz] of [[-0.56, 0.45], [0.56, 0.45], [-0.56, -0.45], [0.56, -0.45]]) {
+    const w = new THREE.Mesh(wheelGeo, tireMat);
+    w.position.set(wx, 0.24, wz);
+    w.rotation.z = -mov.rotacaoRodaRad;
+    root.add(w);
+  }
+  scene.add(root);
+}
+
+// Etapa 3: Clima dinâmico determinístico (chuva ou neve)
+function adicionarClima3D(scene, clima, frame, fps) {
+  if (clima !== 'chuva' && clima !== 'neve') return;
+  const t = frame / Math.max(1, fps);
+  const isRain = clima === 'chuva';
+  const count = isRain ? 48 : 32;
+  const geo = isRain
+    ? new THREE.CylinderGeometry(0.008, 0.008, 0.36, 4)
+    : new THREE.SphereGeometry(0.032, 6, 6);
+  const mat = criarMaterial(isRain ? '#a8d0ff' : '#f4f7ff', 0.3, 0.1, {
+    transparent: true,
+    opacity: isRain ? 0.55 : 0.78
+  });
+
+  for (let i = 0; i < count; i++) {
+    const seedX = ((i * 73) % 100) / 100;
+    const seedZ = ((i * 41) % 100) / 100;
+    const seedY = ((i * 29) % 100) / 100;
+    const speed = isRain ? 7.5 : 1.3;
+    const y = 5.5 - (((t * speed + seedY * 6) % 5.5));
+    const drop = new THREE.Mesh(geo, mat);
+    drop.position.set(-4.5 + seedX * 9, Math.max(0.05, y), -3.5 + seedZ * 7);
+    scene.add(drop);
+  }
+}
+
 export default function Scene3DStage({
   characters = [],
   frame = 0,
@@ -481,6 +595,9 @@ export default function Scene3DStage({
   dialogue = '',
   cameraTipo = 'tres_quartos',
   props = [],
+  animal = '',
+  veiculo = '',
+  clima = '',
   width = 1920,
   height = 1080
 }) {
@@ -555,6 +672,9 @@ export default function Scene3DStage({
 
     // Cenário e props 3D
     adicionarCenario3D(scene, props, frame, fps);
+    adicionarAnimal3D(scene, animal, frame, fps);
+    adicionarVeiculo3D(scene, veiculo, frame, fps);
+    adicionarClima3D(scene, clima, frame, fps);
 
     // Personagens 3D reais articulados
     const count = Math.max(1, characters.length);
@@ -599,7 +719,7 @@ export default function Scene3DStage({
         else obj.material.dispose();
       }
     });
-  }, [characters, frame, fps, framesPerScene, action, expression, oradorId, dialogue, cameraTipo, props, width, height]);
+  }, [characters, frame, fps, framesPerScene, action, expression, oradorId, dialogue, cameraTipo, props, animal, veiculo, clima, width, height]);
 
   return (
     <canvas
