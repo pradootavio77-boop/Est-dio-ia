@@ -120,3 +120,68 @@ export const PRESETS_FANTASIA = [
 
 export const TONS_DE_PELE_DISPONIVEIS = ['#f9e4d4', '#f1c9a8', '#e0b89c', '#d9a484', '#c68b67', '#a66d4f', '#8d5524', '#5c3822'];
 export const TIPOS_DE_CORPO_DISPONIVEIS = ['Pequeno', 'Esbelto', 'Padrão', 'Atletico', 'Forte'];
+
+export const PRESETS_CRIATURAS = [
+  { id: 'criat-dragao', name: 'Dragão Amigável', categoria: 'criatura', especie: 'dragao', skin: '#dc2626', outfitColor: '#991b1b', pantsColor: '#7f1d1d', accessoriesList: ['asas', 'chifres'], modeloGlb: '/models/creatures/dragao.glb' },
+  { id: 'criat-fada', name: 'Fada da Floresta', categoria: 'criatura', especie: 'fada', skin: '#f9e4d4', outfitColor: '#34d399', pantsColor: '#059669', accessoriesList: ['asas_fada', 'varinha'], modeloGlb: '/models/creatures/fada.glb' },
+  { id: 'criat-elfo', name: 'Elfo Guardião', categoria: 'criatura', especie: 'elfo', skin: '#f1c9a8', outfitColor: '#15803d', pantsColor: '#14532d', accessoriesList: ['arco', 'capa'], modeloGlb: '/models/creatures/elfo.glb' },
+  { id: 'criat-alien', name: 'Alienígena Curioso', categoria: 'criatura', especie: 'alien', skin: '#38bdf8', outfitColor: '#0f172a', pantsColor: '#1e293b', accessoriesList: ['antenas', 'visor'], modeloGlb: '/models/creatures/alien.glb' },
+  { id: 'criat-sereia', name: 'Sereia / Tritão', categoria: 'criatura', especie: 'sereia', skin: '#d9a484', outfitColor: '#06b6d4', pantsColor: '#0e7490', accessoriesList: ['cauda_peixe'], modeloGlb: '/models/creatures/sereia.glb' },
+  { id: 'criat-unicornio', name: 'Unicórnio Mágico', categoria: 'criatura', especie: 'unicornio', skin: '#f8fafc', outfitColor: '#e879f9', pantsColor: '#c084fc', accessoriesList: ['chifre_magico'], modeloGlb: '/models/creatures/unicornio.glb' }
+];
+
+export function listarCatalogoPersonagensUnificado() {
+  return [
+    ...PERSONAGENS_PRESETS.map(item => ({ ...item, categoria: item.categoria || 'studio' })),
+    ...PRESETS_FAIXA_ETARIA.map(item => ({ ...item, categoria: item.categoria || 'idade' })),
+    ...PRESETS_PROFISSOES,
+    ...PRESETS_FANTASIA,
+    ...PRESETS_CRIATURAS
+  ];
+}
+
+export function buscarPersonagensCatalogo({ query = '', categoria = '' } = {}) {
+  const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const q = norm(query);
+  const cat = norm(categoria);
+  return listarCatalogoPersonagensUnificado().filter(item => {
+    if (cat && norm(item.categoria) !== cat) return false;
+    if (q && !norm(`${item.name} ${item.categoria} ${item.faixaEtaria || ''} ${item.especie || ''}`).includes(q)) return false;
+    return true;
+  });
+}
+
+export function calcularHashIdentidadeVisual(personagem = {}) {
+  return [
+    personagem.skin || '',
+    personagem.hairColor || '',
+    personagem.hairStyle || '',
+    personagem.outfitColor || '',
+    personagem.pantsColor || '',
+    personagem.eyes || '',
+    personagem.bodyType || ''
+  ].join('|');
+}
+
+export function verificarConsistenciaIdentidade(base = {}, cenaPersonagem = {}) {
+  const divergencias = [];
+  const campos = [
+    ['skin', 'tom de pele'],
+    ['hairColor', 'cor do cabelo'],
+    ['hairStyle', 'estilo do cabelo'],
+    ['outfitColor', 'cor da roupa'],
+    ['eyes', 'cor dos olhos'],
+    ['bodyType', 'tipo de corpo']
+  ];
+  for (const [campo, label] of campos) {
+    if (base[campo] && cenaPersonagem[campo] && String(base[campo]).toLowerCase() !== String(cenaPersonagem[campo]).toLowerCase()) {
+      divergencias.push({ campo, label, esperado: base[campo], encontrado: cenaPersonagem[campo] });
+    }
+  }
+  return {
+    consistente: divergencias.length === 0,
+    hashBase: calcularHashIdentidadeVisual(base),
+    hashCena: calcularHashIdentidadeVisual(cenaPersonagem),
+    divergencias
+  };
+}

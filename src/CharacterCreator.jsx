@@ -17,7 +17,7 @@ import {
   montarPromptConsistencia,
   criarSnapshotVersao
 } from './characterSchema.js';
-import { PERSONAGENS_PRESETS, criarPersonagemDePreset } from './modules/characters/presets.js';
+import { PERSONAGENS_PRESETS, buscarPersonagensCatalogo, criarPersonagemDePreset } from './modules/characters/presets.js';
 import { construirPromptPersonagem } from './modules/visuals/promptBuilder.js';
 import { validarReferenciaVisual } from './modules/visuals/referenceValidator.js';
 
@@ -76,6 +76,8 @@ export default function CharacterCreator({ onSave, initialCharacter = null }) {
   const [gerando, setGerando] = useState(false);
   const [mensagem, setMensagem] = useState('');
   const [erro, setErro] = useState(false);
+  const [buscaPreset, setBuscaPreset] = useState('');
+  const [categoriaPreset, setCategoriaPreset] = useState('');
   const [imagemAprovada, setImagemAprovada] = useState(Boolean(initialCharacter?.image));
 
   // Animação real do Rig 2D na prévia
@@ -348,7 +350,52 @@ export default function CharacterCreator({ onSave, initialCharacter = null }) {
           </p>
           {!initialCharacter && (
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
-              {PERSONAGENS_PRESETS.map(preset => (
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+              <input
+                type="text"
+                className="ms-input"
+                placeholder="Buscar preset (ex.: médico, bebê, dragão)..."
+                value={buscaPreset}
+                onChange={e => setBuscaPreset(e.target.value)}
+                style={{ flex: 1, minWidth: 160, fontSize: 12 }}
+              />
+              <select
+                className="ms-select"
+                value={categoriaPreset}
+                onChange={e => setCategoriaPreset(e.target.value)}
+                style={{ width: 130, fontSize: 12 }}
+              >
+                <option value="">Todos</option>
+                <option value="studio">Estúdio</option>
+                <option value="idade">Idades</option>
+                <option value="profissao">Profissões</option>
+                <option value="fantasia">Fantasia</option>
+                <option value="criatura">Criaturas</option>
+              </select>
+            </div>
+            {(buscaPreset || categoriaPreset) ? (
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+                {buscarPersonagensCatalogo({ query: buscaPreset, categoria: categoriaPreset }).map(preset => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className="ms-btn"
+                    style={{ fontSize: 11, padding: '5px 8px' }}
+                    onClick={() => {
+                      const modoPreset = preset.characterRenderMode === 'rig_3d' ? '3d' : modoPrevia;
+                      const novo = normalizarPersonagem({ ...personagem, ...preset, id: personagem.id });
+                      setPersonagem({ ...novo, renderMode: modoPreset, style: modoPreset === '3d' ? '3D' : novo.style });
+                      setModoPrevia(modoPreset);
+                      setMensagem(`Preset "${preset.name}" carregado.`);
+                      setErro(false);
+                    }}
+                  >
+                    {preset.name}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            {PERSONAGENS_PRESETS.map(preset => (
                 <button
                   key={preset.id}
                   type="button"
