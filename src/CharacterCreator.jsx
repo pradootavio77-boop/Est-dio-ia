@@ -307,6 +307,8 @@ export default function CharacterCreator({ onSave, initialCharacter = null }) {
       name: personagem.name.trim(),
       id: personagem.id || (globalThis.crypto?.randomUUID ? crypto.randomUUID() : Date.now().toString()),
       renderMode: modoPrevia,
+      style: modoPrevia === '3d' ? '3D' : personagem.style,
+      characterRenderMode: modoPrevia === '3d' ? 'rig_3d' : modoPrevia === '2d' ? 'rig_2d' : personagem.characterRenderMode,
       palette: paleta,
       identityPrompt: montarPromptConsistencia(personagem),
       versions: [...versaoAtual, ...(personagem.versions || [])].slice(0, 8),
@@ -340,8 +342,10 @@ export default function CharacterCreator({ onSave, initialCharacter = null }) {
                   className="ms-btn-ghost"
                   onClick={() => {
                     const novo = normalizarPersonagem(criarPersonagemDePreset(preset.id));
-                    setPersonagem(prev => ({ ...novo, id: prev.id }));
-                    setMensagem(`Preset "${preset.name}" (${novo.characterRenderMode === 'rig_3d' ? '3D' : '2D'}) carregado.`);
+                    const modoPreset = novo.characterRenderMode === 'rig_3d' ? '3d' : '2d';
+                    setPersonagem(prev => ({ ...novo, id: prev.id, renderMode: modoPreset, style: modoPreset === '3d' ? '3D' : novo.style }));
+                    setModoPrevia(modoPreset);
+                    setMensagem(`Preset "${preset.name}" (${modoPreset === '3d' ? '3D' : '2D'}) carregado.`);
                     setErro(false);
                   }}
                 >
@@ -361,7 +365,7 @@ export default function CharacterCreator({ onSave, initialCharacter = null }) {
 
       <div className="ms-grid-2">
         {/* === COLUNA ESQUERDA: PRÉVIA AO VIVO === */}
-        <section className="ms-card" style={{ textAlign: 'center', alignSelf: 'start', position: 'sticky', top: 16 }}>
+        <section className="ms-card ms-preview-sticky" style={{ textAlign: 'center' }}>
           <div style={{ display: 'flex', gap: 6, justifyContent: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
             {[
               ['2d', '2D Articulado'],

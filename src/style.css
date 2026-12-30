@@ -468,3 +468,22 @@ button {
   font-size: 12px;
   color: var(--ms-text-muted);
 }
+
+/* === FASE 1: PREVIEW SEM SOBREPOSIÇÃO NO MOBILE E CONTRASTE EM SELECTS === */
+.ms-preview-sticky {
+  position: static;
+  align-self: start;
+}
+
+@media (min-width: 861px) {
+  .ms-preview-sticky {
+    position: sticky;
+    top: 16px;
+  }
+}
+
+.ms-select option,
+select option {
+  background: #141414;
+  color: #ffffff;
+}

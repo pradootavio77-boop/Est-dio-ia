@@ -63,7 +63,7 @@ export default function AgentsPanel({
   async function carregarCatalogo() {
     if (!API_URL) {
       setErro(true);
-      setMensagem('Configure VITE_VOICE_API_URL para conectar à equipe dos 12 agentes.');
+      setMensagem('Backend não conectado: defina VITE_VOICE_API_URL na Vercel com a URL do servidor Node/FFmpeg e faça redeploy.');
       return;
     }
 
