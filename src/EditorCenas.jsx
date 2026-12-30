@@ -20,7 +20,8 @@ import {
 import { planejarDirecaoCenas } from './modules/direction/directorEngine.js';
 import { auditarContinuidadeProjeto } from './modules/quality/continuityChecker.js';
 import { MultitrackControlsBar } from './features/studio/MultitrackControlsBar.jsx';
-import { CENARIOS_DETALHADOS, PLANOS_CAMERA } from './modules/worlds/detailedScenes.js';
+import { CENARIOS_DETALHADOS, PLANOS_CAMERA, CLIMAS_CENARIO, HORARIOS_CENARIO } from './modules/worlds/detailedScenes.js';
+import { clonarCenaComAjustes } from './modules/editor/proEditorOps.js';
 import { EFEITOS_CODIGO } from './modules/vfx/postProcessing.js';
 import { CATALOGO_ANIMAIS } from './modules/characters/animalsCatalog.js';
 import { CATALOGO_OBJETOS } from './modules/worlds/objectsCatalog.js';
@@ -150,6 +151,20 @@ export default function EditorCenas({
     if (onDurationsChange) {
       onDurationsChange(moverItem(duracoesAlinhadas(), indice, direcao));
     }
+  }
+
+  function duplicarCena(indice) {
+    const novasCenas = clonarCenaComAjustes(cenas, indice, {
+      name: `${cenas[indice]?.name || `Cena ${indice + 1}`} (cópia)`
+    });
+    const duracoes = duracoesAlinhadas();
+    const novasDuracoes = [
+      ...duracoes.slice(0, indice + 1),
+      duracoes[indice] ?? 5,
+      ...duracoes.slice(indice + 1)
+    ];
+    onChange(novasCenas);
+    if (onDurationsChange) onDurationsChange(novasDuracoes);
   }
 
   function excluirCena(indice) {
@@ -345,6 +360,7 @@ export default function EditorCenas({
                   <option value={2}>2x</option>
                 </select>
                 <button type="button" className="ms-pill" title="Dividir cena em duas partes iguais" onClick={() => dividirCenaAoMeio(indice)}>✂ Dividir</button>
+                <button type="button" className="ms-pill" title="Duplicar cena" onClick={() => duplicarCena(indice)}>⧉ Duplicar</button>
                 <button type="button" className="ms-pill" style={{ color: '#fca5a5', borderColor: 'rgba(239,68,68,0.4)' }} onClick={() => excluirCena(indice)}>Excluir</button>
               </div>
             </div>
@@ -558,8 +574,17 @@ export default function EditorCenas({
               <div>
                 <label className="ms-label">Período</label>
                 <select className="ms-select" value={cena.periodoDia || 'dia'} onChange={e => atualizarCena(indice, 'periodoDia', e.target.value)}>
-                  <option value="dia">Dia</option>
-                  <option value="noite">Noite</option>
+                  {HORARIOS_CENARIO.map(h => (
+                    <option key={h} value={h}>{h.charAt(0).toUpperCase() + h.slice(1)}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="ms-label">Clima</label>
+                <select className="ms-select" value={cena.climaCenario || 'limpo'} onChange={e => atualizarCena(indice, 'climaCenario', e.target.value)}>
+                  {CLIMAS_CENARIO.map(c => (
+                    <option key={c} value={c}>{c.charAt(0).toUpperCase() + c.slice(1)}</option>
+                  ))}
                 </select>
               </div>
               <div>
