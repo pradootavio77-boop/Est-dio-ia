@@ -17,6 +17,7 @@ import { resolverTipoVideo } from './videoTemplates.js';
 import { obterFiltroCor, gerarParticulasDeterministicas } from './modules/vfx/postProcessing.js';
 import { interpolarEmocaoCena } from './modules/animation/actingEngine.js';
 import { construirCenarioPorDescricao } from './modules/worlds/worldBuilder.js';
+import { segmentarLegendaPalavraPorPalavra } from './modules/worlds/detailedScenes.js';
 import { calcularVolumeMusicaComDucking, extrairJanelasVozDasCenas } from './modules/audio/audioMixer.js';
 
 function AudioClipTrack({ clip, janelasVoz = [], fps = 30 }) {
@@ -764,55 +765,77 @@ export default function VideoComposition({
         </div>
       )}
 
-      {/* Legenda queimada cinematográfica com badge do orador */}
-      {legendaAtiva && (
-        <div
-          style={{
-            position: 'absolute',
-            bottom: isVertical ? barHeight + 110 : barHeight + 22,
-            left: isVertical ? '6%' : '9%',
-            width: isVertical ? '88%' : '82%',
-            boxSizing: 'border-box',
-            padding: isVertical ? '20px 28px' : '15px 28px',
-            borderRadius: 14,
-            background: 'rgba(8,8,11,0.86)',
-            backdropFilter: 'blur(10px)',
-            border: '1px solid rgba(255,255,255,0.22)',
-            boxShadow: '0 10px 34px rgba(0,0,0,0.7)',
-            color: '#ffffff',
-            fontSize: isVertical ? 34 : 30,
-            fontWeight: 600,
-            lineHeight: 1.32,
-            textAlign: 'center',
-            whiteSpace: 'pre-line',
-            textShadow: '0 2px 8px rgba(0,0,0,0.9)',
-            opacity: contentOpacity,
-            zIndex: 4
-          }}
-        >
-          {speakerLabel && (
-            <span
+      {/* Legenda queimada grande, branca com contorno preto, palavra por palavra */}
+      {legendaAtiva && (() => {
+        const seg = segmentarLegendaPalavraPorPalavra(legendaAtiva, progress, { maxPorBloco: isVertical ? 4 : 6 });
+        return (
+          <div
+            style={{
+              position: 'absolute',
+              bottom: isVertical ? barHeight + 130 : barHeight + 28,
+              left: isVertical ? '5%' : '9%',
+              width: isVertical ? '90%' : '82%',
+              boxSizing: 'border-box',
+              padding: isVertical ? '14px 18px' : '10px 18px',
+              textAlign: 'center',
+              opacity: contentOpacity,
+              zIndex: 4
+            }}
+          >
+            {speakerLabel && (
+              <div style={{ marginBottom: 8 }}>
+                <span
+                  style={{
+                    display: 'inline-block',
+                    padding: '4px 14px',
+                    borderRadius: 999,
+                    background: '#ffffff',
+                    color: '#050507',
+                    fontSize: isVertical ? 20 : 16,
+                    fontWeight: 900,
+                    letterSpacing: '0.12em',
+                    textTransform: 'uppercase',
+                    textShadow: 'none',
+                    boxShadow: '0 4px 14px rgba(0,0,0,0.65)'
+                  }}
+                >
+                  {speakerLabel}
+                </span>
+              </div>
+            )}
+            <div
               style={{
-                display: 'inline-block',
-                marginRight: 12,
-                padding: '3px 12px',
-                borderRadius: 999,
-                background: '#ffffff',
-                color: '#050507',
-                fontSize: isVertical ? 18 : 16,
-                fontWeight: 800,
-                letterSpacing: '0.12em',
-                textTransform: 'uppercase',
-                verticalAlign: 'middle',
-                textShadow: 'none'
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'center',
+                gap: isVertical ? '8px 14px' : '6px 12px',
+                fontSize: isVertical ? 54 : 38,
+                fontWeight: 900,
+                lineHeight: 1.15,
+                letterSpacing: '-0.01em',
+                color: '#ffffff',
+                WebkitTextStroke: isVertical ? '3px #000000' : '2px #000000',
+                paintOrder: 'stroke fill',
+                textShadow: '0 4px 14px rgba(0,0,0,0.92), 0 0 3px #000000'
               }}
             >
-              {speakerLabel}
-            </span>
-          )}
-          <span style={{ verticalAlign: 'middle' }}>{legendaAtiva}</span>
-        </div>
-      )}
+              {seg.palavras.map((palavra, idx) => (
+                <span
+                  key={`${idx}-${palavra}`}
+                  style={{
+                    display: 'inline-block',
+                    color: idx === seg.indiceAtivo ? '#fde047' : '#ffffff',
+                    transform: idx === seg.indiceAtivo ? 'scale(1.08)' : 'scale(1)',
+                    transition: 'transform 0.08s ease'
+                  }}
+                >
+                  {palavra}
+                </span>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
     </AbsoluteFill>
   );
 }
