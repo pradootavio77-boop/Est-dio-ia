@@ -336,6 +336,9 @@ export default function VideoComposition({
             dialogue={dialogueText}
             cameraTipo={cameraTipo}
             props={propsCena}
+            animal={activeScene?.animal || ''}
+            veiculo={activeScene?.veiculo || ''}
+            clima={activeScene?.clima || ''}
             width={width}
             height={height}
           />

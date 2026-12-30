@@ -508,6 +508,34 @@ export default function EditorCenas({
               </div>
             </div>
 
+            <div className="ms-row-2" style={{ marginBottom: 14 }}>
+              <div>
+                <label className="ms-label">Animal 3D (opcional)</label>
+                <select className="ms-select" value={cena.animal || ''} onChange={e => atualizarCena(indice, 'animal', e.target.value)}>
+                  <option value="">Nenhum</option>
+                  <option value="cao">Cão</option>
+                  <option value="gato">Gato</option>
+                  <option value="cavalo">Cavalo</option>
+                  <option value="passaro">Pássaro</option>
+                </select>
+              </div>
+              <div>
+                <label className="ms-label">Veículo 3D (opcional)</label>
+                <select className="ms-select" value={cena.veiculo || ''} onChange={e => atualizarCena(indice, 'veiculo', e.target.value)}>
+                  <option value="">Nenhum</option>
+                  <option value="carro">Carro</option>
+                </select>
+              </div>
+              <div>
+                <label className="ms-label">Clima 3D (opcional)</label>
+                <select className="ms-select" value={cena.clima || ''} onChange={e => atualizarCena(indice, 'clima', e.target.value)}>
+                  <option value="">Limpo</option>
+                  <option value="chuva">Chuva</option>
+                  <option value="neve">Neve</option>
+                </select>
+              </div>
+            </div>
+
             <div style={{ marginBottom: 14 }}>
               <label className="ms-label">Objetos e elementos do cenário (opcional — se vazio, detecta pelo texto)</label>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
