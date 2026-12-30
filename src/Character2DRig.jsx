@@ -5,6 +5,10 @@ import {
   resolverCorRoupa,
   calcularVisemaFala
 } from './characterSchema.js';
+import {
+  calcularOlharEContatoVisual,
+  calcularSquashStretch
+} from './modules/animation/actingEngine.js';
 
 function escurecerHex(hex, fator = 0.72) {
   const m = String(hex || '').replace('#', '');
@@ -299,6 +303,16 @@ export default function Character2DRig({
     );
   };
 
+  // Etapa 2: olhar/contato visual com micro-sacadas e squash/stretch preservando volume
+  const olhar = calcularOlharEContatoVisual({
+    origem: { x: 0, y: 0 },
+    alvo: { x: facing * 2.5, y: talking ? 0.15 : 0 },
+    frame,
+    fps
+  });
+  const velVerticalAprox = action === 'correr' ? Math.cos(phase * 2.2) * 3.8 : action === 'comemorar' ? Math.cos(phase * 1.8) * 4.2 : 0;
+  const squash = calcularSquashStretch(velVerticalAprox, 0.2);
+
   const renderEye = side => {
     const cx = side * 12;
     const ry = p.eyeStyle === 'grande' ? 7.5 : p.eyeStyle === 'determinado' ? 4.8 : 6;
@@ -314,11 +328,13 @@ export default function Character2DRig({
         />
       );
     }
+    const irisDx = olhar.gazeX * 1.15;
+    const irisDy = olhar.gazeY * 0.8;
     return (
       <g>
         <ellipse cx={cx} cy="-2" rx={rx} ry={ry} fill="#fafafa" />
-        <ellipse cx={cx} cy="-1.5" rx={rx * 0.62} ry={ry * 0.72} fill={eyeColor} />
-        <circle cx={cx + 1.5} cy="-3.8" r="1.4" fill="#ffffff" />
+        <ellipse cx={cx + irisDx} cy={-1.5 + irisDy} rx={rx * 0.62} ry={ry * 0.72} fill={eyeColor} />
+        <circle cx={cx + irisDx + 1.3} cy={-3.6 + irisDy} r="1.4" fill="#ffffff" />
       </g>
     );
   };
@@ -361,7 +377,7 @@ export default function Character2DRig({
           opacity={Math.max(0.18, 0.42 + bodyY * 0.008)}
         />
 
-        <g transform={`scale(${facing}, 1) translate(0, ${bodyY}) scale(${scaleW}, ${scaleH})`}>
+        <g transform={`scale(${facing}, 1) translate(0, ${bodyY}) scale(${(scaleW * squash.scaleX).toFixed(4)}, ${(scaleH * squash.scaleY).toFixed(4)})`}>
           {/* Capa (atrás do corpo, com física de balanço) */}
           {has('capa') && (
             <g transform={`translate(0, 74) rotate(${capeSway})`}>

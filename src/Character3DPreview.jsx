@@ -6,6 +6,10 @@ import {
   resolverCorCabelo,
   resolverCorRoupa
 } from './characterSchema.js';
+import {
+  calcularOlharEContatoVisual,
+  calcularSquashStretch
+} from './modules/animation/actingEngine.js';
 
 const CAMERA_PRESETS = [
   { id: 'frente', label: 'Frente', pos: [0, 1.45, 4.4], look: [0, 1.18, 0] },
@@ -449,6 +453,17 @@ export default function Character3DPreview({ character, initialPose = 'parado' }
         leftArm.elbow.rotation.set(-0.15, 0, 0);
         rightArm.shoulder.rotation.set(0, 0, -0.08);
         rightArm.elbow.rotation.set(-0.15, 0, 0);
+        const olhar3d = calcularOlharEContatoVisual({
+          origem: { x: 0, y: 0 },
+          alvo: { x: Math.sin(t * 0.5) * 0.4, y: 0.05 },
+          frame: Math.floor(t * 30),
+          fps: 30
+        });
+        irisL.position.x = -0.088 + olhar3d.gazeX * 0.012;
+        irisR.position.x = 0.088 + olhar3d.gazeX * 0.012;
+        const vel3d = atualPose === 'correr' ? Math.cos(t * 9.5) * 3.5 : atualPose === 'andar' ? Math.cos(t * 5.2) * 1.4 : 0;
+        const sq3d = calcularSquashStretch(vel3d, 0.16);
+        torsoGroup.scale.set(sq3d.scaleX, sq3d.scaleY, sq3d.scaleZ);
         head.rotation.set(0, Math.sin(t * 1.1) * 0.09, 0);
         if (capePivot) capePivot.rotation.x = 0.1 + Math.sin(t * 2) * 0.06;
 
