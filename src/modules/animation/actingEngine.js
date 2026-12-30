@@ -15,7 +15,8 @@ export const EMOCOES_COMPLETAS = {
   curiosidade: { browLift: 0.18, mouthCurve: 0.24, eyeOpen: 1.08, headTilt: 0.16, shoulderLift: 0.02 },
   duvida: { browLift: -0.05, mouthCurve: -0.12, eyeOpen: 0.9, headTilt: 0.15, shoulderLift: 0.04 },
   desconfianca: { browLift: -0.18, mouthCurve: -0.28, eyeOpen: 0.76, headTilt: -0.1, shoulderLift: 0.02 },
-  alivio: { browLift: 0.04, mouthCurve: 0.42, eyeOpen: 0.9, headTilt: -0.04, shoulderLift: -0.06 }
+  alivio: { browLift: 0.04, mouthCurve: 0.42, eyeOpen: 0.9, headTilt: -0.04, shoulderLift: -0.06 },
+  sono: { browLift: -0.1, mouthCurve: -0.15, eyeOpen: 0.25, headTilt: -0.22, shoulderLift: -0.08 }
 };
 
 function easeInOutCubic(t) {
@@ -110,3 +111,9 @@ export function selecionarGestoPorIntencao(fala = '') {
   if (/porque|ent[aã]o|funciona|passo|explic/.test(t)) return 'explicar';
   return 'conversar';
 }
+
+export const ACOES_ATUACAO_COMPLETAS = [
+  'andar', 'correr', 'sentar', 'pular', 'dancar', 'chorar', 'rir', 'brigar',
+  'assustar', 'pegar_objeto', 'conversar', 'comer', 'beber', 'dormir', 'cair',
+  'subir', 'empurrar', 'carregar', 'abracar', 'bater_palma', 'telefonar', 'dirigir', 'olhar_mutuo'
+];

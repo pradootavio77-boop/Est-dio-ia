@@ -292,6 +292,19 @@ export default function CharacterCreator({ onSave, initialCharacter = null }) {
     setMensagem('Versão restaurada. Clique em Salvar para confirmar.');
   };
 
+  const duplicarPersonagem = () => {
+    const baseNome = (personagem.name || 'Personagem').trim();
+    const copia = {
+      ...personagem,
+      id: `char-${Date.now()}`,
+      name: baseNome.endsWith('(cópia)') ? baseNome : `${baseNome} (cópia)`
+    };
+    setPersonagem(copia);
+    setErro(false);
+    setMensagem('Cópia criada! Clique em Salvar para adicionar à biblioteca.');
+    onSave?.(copia);
+  };
+
   const salvar = () => {
     if (!personagem.name.trim()) {
       setErro(true);

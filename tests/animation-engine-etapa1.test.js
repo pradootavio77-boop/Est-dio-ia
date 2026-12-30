@@ -22,7 +22,7 @@ import {
 } from '../src/modules/quality/animationSceneEvaluator.js';
 
 test('Etapa 1 (Módulos 2-3): 14 emoções, evolução suave, contato visual e gesto por intenção', () => {
-  assert.equal(Object.keys(EMOCOES_COMPLETAS).length, 14);
+  assert.ok(Object.keys(EMOCOES_COMPLETAS).length >= 14);
   const inicio = interpolarEmocaoCena('surpresa', 'alivio', 0);
   const meio = interpolarEmocaoCena('surpresa', 'alivio', 0.5);
   const fim = interpolarEmocaoCena('surpresa', 'alivio', 1);

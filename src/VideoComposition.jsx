@@ -17,7 +17,10 @@ import { resolverTipoVideo } from './videoTemplates.js';
 import { obterFiltroCor, gerarParticulasDeterministicas } from './modules/vfx/postProcessing.js';
 import { interpolarEmocaoCena } from './modules/animation/actingEngine.js';
 import { construirCenarioPorDescricao } from './modules/worlds/worldBuilder.js';
-import { calcularTransformCamera, resolverCenarioDetalhado, segmentarLegendaPalavraPorPalavra } from './modules/worlds/detailedScenes.js';
+import { aplicarPeriodoDiaNoite, calcularTransformCamera, resolverCenarioDetalhado, segmentarLegendaPalavraPorPalavra } from './modules/worlds/detailedScenes.js';
+import { EFEITOS_CODIGO } from './modules/vfx/postProcessing.js';
+import { obterAnimalPorId } from './modules/characters/animalsCatalog.js';
+import { obterObjetoPorId } from './modules/worlds/objectsCatalog.js';
 import { calcularVolumeMusicaComDucking, extrairJanelasVozDasCenas } from './modules/audio/audioMixer.js';
 
 function AudioClipTrack({ clip, janelasVoz = [], fps = 30 }) {
@@ -291,7 +294,13 @@ export default function VideoComposition({
     ? (legendaExterna || activeScene?.legendaCustom || dialogueBody || '')
     : '';
 
-  const cenarioDetalhado = resolverCenarioDetalhado(activeScene?.cenarioDetalhado || `${activeScene?.name || ''} ${activeScene?.description || ''}`);
+  const cenarioBase = resolverCenarioDetalhado(activeScene?.cenarioDetalhado || `${activeScene?.name || ''} ${activeScene?.description || ''}`);
+  const cenarioDetalhado = aplicarPeriodoDiaNoite(cenarioBase, activeScene?.periodoDia || 'dia');
+  const efeitoCodigoInfo = activeScene?.efeitoCodigo && activeScene.efeitoCodigo !== 'nenhum'
+    ? EFEITOS_CODIGO.find(e => e.id === activeScene.efeitoCodigo) || null
+    : null;
+  const animalCena = activeScene?.animalId ? obterAnimalPorId(activeScene.animalId) : null;
+  const objetoCena = activeScene?.objetoId ? obterObjetoPorId(activeScene.objetoId) : null;
   const transformPlanoCamera = calcularTransformCamera({ plano: activeScene?.planoCamera || cenarioDetalhado?.planoPadrao || 'plano_medio', progresso: progress });
   const sceneBg = activeScene?.background || cenarioDetalhado?.gradienteFundo || background || '#0c0c10';
   const prevSceneBg = prevScene?.background || background || '#0c0c10';
@@ -776,6 +785,80 @@ export default function VideoComposition({
       )}
 
       {/* Legenda queimada grande, branca com contorno preto, palavra por palavra */}
+
+      {(efeitoCodigoInfo || animalCena || objetoCena) && (
+        <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 9 }}>
+          {efeitoCodigoInfo?.id === 'arco_iris' && (
+            <div style={{
+              position: 'absolute', left: '10%', right: '10%', top: '12%', height: '34%',
+              borderRadius: '999px 999px 0 0',
+              borderTop: '14px solid rgba(239,68,68,0.65)',
+              boxShadow: 'inset 0 12px 0 rgba(250,204,21,0.55), inset 0 24px 0 rgba(34,197,94,0.5), inset 0 36px 0 rgba(59,130,246,0.5)'
+            }} />
+          )}
+          {efeitoCodigoInfo?.id === 'linhas_velocidade' && (
+            <div style={{
+              position: 'absolute', inset: 0,
+              background: 'repeating-linear-gradient(-15deg, transparent 0px, transparent 36px, rgba(255,255,255,0.16) 36px, rgba(255,255,255,0.16) 40px)'
+            }} />
+          )}
+          {efeitoCodigoInfo?.id === 'balao_fala' && dialogueBody && (
+            <div style={{
+              position: 'absolute', top: '14%', left: '50%', transform: 'translateX(-50%)',
+              background: '#ffffff', color: '#111111', padding: '12px 20px', borderRadius: 22,
+              fontWeight: 700, fontSize: isVertical ? 28 : 22, maxWidth: '78%', textAlign: 'center',
+              boxShadow: '0 8px 24px rgba(0,0,0,0.35)', border: '3px solid #111111'
+            }}>
+              {dialogueBody}
+            </div>
+          )}
+          {efeitoCodigoInfo?.id === 'onomatopeias' && (
+            <div style={{
+              position: 'absolute', top: '18%', right: '10%', transform: `rotate(${(-8 + Math.sin(progress * Math.PI * 4) * 4).toFixed(1)}deg)`,
+              background: '#fde047', color: '#111111', padding: '8px 18px', borderRadius: 14,
+              fontWeight: 900, fontSize: isVertical ? 40 : 32, border: '4px solid #111111',
+              boxShadow: '4px 4px 0 #111111'
+            }}>
+              POW!
+            </div>
+          )}
+          {efeitoCodigoInfo && !['arco_iris', 'linhas_velocidade', 'balao_fala', 'onomatopeias'].includes(efeitoCodigoInfo.id) && (
+            <div style={{ position: 'absolute', inset: 0 }}>
+              {Array.from({ length: 12 }).map((_, i) => {
+                const xPct = (i * 23 + 7) % 92;
+                const yPct = ((i * 19 + progress * 90) % 90);
+                return (
+                  <span key={`${efeitoCodigoInfo.id}-${i}`} style={{
+                    position: 'absolute', left: `${xPct}%`, top: `${yPct}%`,
+                    fontSize: isVertical ? 32 : 26, opacity: 0.85,
+                    filter: 'drop-shadow(0 2px 6px rgba(0,0,0,0.45))'
+                  }}>
+                    {efeitoCodigoInfo.simbolo}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+          {(animalCena || objetoCena) && (
+            <div style={{
+              position: 'absolute', bottom: isVertical ? '22%' : '18%', right: '8%',
+              display: 'flex', gap: 10, alignItems: 'center'
+            }}>
+              {animalCena && (
+                <div style={{ fontSize: isVertical ? 64 : 54, filter: 'drop-shadow(0 6px 10px rgba(0,0,0,0.5))' }} title={animalCena.nome}>
+                  {animalCena.emoji}
+                </div>
+              )}
+              {objetoCena && (
+                <div style={{ fontSize: isVertical ? 58 : 48, filter: 'drop-shadow(0 6px 10px rgba(0,0,0,0.5))' }} title={objetoCena.nome}>
+                  {objetoCena.emoji}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {legendaAtiva && (() => {
         const seg = segmentarLegendaPalavraPorPalavra(legendaAtiva, progress, { maxPorBloco: isVertical ? 4 : 6 });
         return (

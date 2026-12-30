@@ -21,6 +21,9 @@ import { planejarDirecaoCenas } from './modules/direction/directorEngine.js';
 import { auditarContinuidadeProjeto } from './modules/quality/continuityChecker.js';
 import { MultitrackControlsBar } from './features/studio/MultitrackControlsBar.jsx';
 import { CENARIOS_DETALHADOS, PLANOS_CAMERA } from './modules/worlds/detailedScenes.js';
+import { EFEITOS_CODIGO } from './modules/vfx/postProcessing.js';
+import { CATALOGO_ANIMAIS } from './modules/characters/animalsCatalog.js';
+import { CATALOGO_OBJETOS } from './modules/worlds/objectsCatalog.js';
 
 export default function EditorCenas({
   cenas = [],
@@ -550,6 +553,39 @@ export default function EditorCenas({
                   <option value="dia">Dia</option>
                   <option value="entardecer">Entardecer</option>
                   <option value="noite">Noite</option>
+                </select>
+              </div>
+              <div>
+                <label className="ms-label">Período</label>
+                <select className="ms-select" value={cena.periodoDia || 'dia'} onChange={e => atualizarCena(indice, 'periodoDia', e.target.value)}>
+                  <option value="dia">Dia</option>
+                  <option value="noite">Noite</option>
+                </select>
+              </div>
+              <div>
+                <label className="ms-label">Efeito por código</label>
+                <select className="ms-select" value={cena.efeitoCodigo || 'nenhum'} onChange={e => atualizarCena(indice, 'efeitoCodigo', e.target.value)}>
+                  {EFEITOS_CODIGO.map(ef => (
+                    <option key={ef.id} value={ef.id}>{ef.simbolo ? `${ef.simbolo} ` : ''}{ef.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="ms-label">Animal na cena</label>
+                <select className="ms-select" value={cena.animalId || ''} onChange={e => atualizarCena(indice, 'animalId', e.target.value)}>
+                  <option value="">Nenhum</option>
+                  {CATALOGO_ANIMAIS.map(a => (
+                    <option key={a.id} value={a.id}>{a.emoji} {a.nome}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="ms-label">Objeto / Veículo</label>
+                <select className="ms-select" value={cena.objetoId || ''} onChange={e => atualizarCena(indice, 'objetoId', e.target.value)}>
+                  <option value="">Nenhum</option>
+                  {CATALOGO_OBJETOS.map(o => (
+                    <option key={o.id} value={o.id}>{o.emoji} {o.nome}</option>
+                  ))}
                 </select>
               </div>
               <div>

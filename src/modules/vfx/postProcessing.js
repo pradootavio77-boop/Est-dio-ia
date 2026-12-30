@@ -84,3 +84,34 @@ export function montarCadeiaVfxFFmpeg({
   if (vinheta) filtros.push('vignette=PI/4');
   return filtros.join(',');
 }
+
+// Fase 5 — Catálogo completo de efeitos feitos por código (100% original / determinístico)
+export const EFEITOS_CODIGO = [
+  { id: 'nenhum', label: 'Sem efeito', categoria: 'base', simbolo: '' },
+  { id: 'fogo', label: 'Fogo', categoria: 'elemento', simbolo: '🔥' },
+  { id: 'fumaca', label: 'Fumaça', categoria: 'elemento', simbolo: '💨' },
+  { id: 'fumaca_colorida', label: 'Fumaça colorida', categoria: 'elemento', simbolo: '🟣' },
+  { id: 'chuva', label: 'Chuva', categoria: 'clima', simbolo: '🌧️' },
+  { id: 'neve', label: 'Neve', categoria: 'clima', simbolo: '❄️' },
+  { id: 'vento', label: 'Vento', categoria: 'clima', simbolo: '🌬️' },
+  { id: 'raios', label: 'Raios', categoria: 'clima', simbolo: '⚡' },
+  { id: 'agua', label: 'Água / Respingos', categoria: 'elemento', simbolo: '💧' },
+  { id: 'faiscas', label: 'Faíscas', categoria: 'elemento', simbolo: '✨' },
+  { id: 'explosao', label: 'Explosão', categoria: 'acao', simbolo: '💥' },
+  { id: 'poeira', label: 'Poeira', categoria: 'ambiente', simbolo: '🌫️' },
+  { id: 'folhas', label: 'Folhas caindo', categoria: 'natureza', simbolo: '🍃' },
+  { id: 'estrelas', label: 'Estrelas', categoria: 'fantasia', simbolo: '⭐' },
+  { id: 'confete', label: 'Confete', categoria: 'festa', simbolo: '🎉' },
+  { id: 'balao_fala', label: 'Balão de fala', categoria: 'historia', simbolo: '💬' },
+  { id: 'brilho', label: 'Brilho', categoria: 'fantasia', simbolo: '🌟' },
+  { id: 'magia', label: 'Magia', categoria: 'fantasia', simbolo: '🪄' },
+  { id: 'terremoto', label: 'Terremoto', categoria: 'clima', simbolo: '🌋' },
+  { id: 'inundacao', label: 'Inundação', categoria: 'clima', simbolo: '🌊' },
+  { id: 'tornado', label: 'Tornado', categoria: 'clima', simbolo: '🌪️' },
+  { id: 'arco_iris', label: 'Arco-íris', categoria: 'natureza', simbolo: '🌈' },
+  { id: 'coracoes', label: 'Corações', categoria: 'emocao', simbolo: '❤️' },
+  { id: 'lagrimas', label: 'Lágrimas', categoria: 'emocao', simbolo: '😢' },
+  { id: 'suor', label: 'Suor', categoria: 'emocao', simbolo: '💦' },
+  { id: 'linhas_velocidade', label: 'Linhas de velocidade', categoria: 'acao', simbolo: '⏩' },
+  { id: 'onomatopeias', label: 'Onomatopeias (POW/BUM!)', categoria: 'historia', simbolo: '💬' }
+];

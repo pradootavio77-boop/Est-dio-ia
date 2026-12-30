@@ -7,6 +7,7 @@ import {
   baixarBlobNoNavegador,
   detectarSuporteExportNavegador,
   exportarCanvasWebM,
+  exportarCapaPNG,
   localizarCanvasExportavel
 } from '../../modules/render/browserExport.js';
 
@@ -160,6 +161,22 @@ export function ProductionQualityBar({ cenas = [], sceneDurations = [], personag
           onClick={baixarVtt}
         >
           Baixar WebVTT
+        </button>
+        <button
+          type="button"
+          className="ms-btn ms-btn-secondary"
+          style={{ minHeight: 38, padding: '6px 12px' }}
+          onClick={() => {
+            try {
+              const canvas = localizarCanvasExportavel();
+              exportarCapaPNG(canvas, { nomeArquivo: 'motion-studio-capa.png' });
+              setStatusLocal('Capa PNG baixada!');
+            } catch (err) {
+              setStatusLocal(err?.message || 'Não foi possível gerar a capa.');
+            }
+          }}
+        >
+          Baixar capa (PNG)
         </button>
       </div>
       {statusLocal && (

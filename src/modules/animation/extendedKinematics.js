@@ -4,7 +4,9 @@
 export const BIBLIOTECA_MOVIMENTOS_PRO = [
   'parado', 'conversar', 'andar', 'correr', 'saltar', 'dancar',
   'sentar', 'levantar', 'agachar', 'girar', 'acenar', 'apontar',
-  'comemorar', 'pegar_objeto', 'escrever', 'digitar', 'abracar', 'esporte'
+  'comemorar', 'pegar_objeto', 'escrever', 'digitar', 'abracar', 'esporte',
+  'chorar', 'rir', 'brigar', 'assustar', 'comer', 'beber', 'dormir', 'cair',
+  'subir', 'empurrar', 'carregar', 'bater_palma', 'telefonar', 'dirigir'
 ];
 
 export function calcularSimulacaoFisicaSimples({

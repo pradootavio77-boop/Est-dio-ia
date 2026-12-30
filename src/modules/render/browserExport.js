@@ -214,3 +214,20 @@ export function baixarBlobNoNavegador(blob, nomeArquivo = 'motion-studio-video.w
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/**
+ * Gera uma imagem PNG de capa (thumbnail) gratuita a partir do canvas ativo.
+ */
+export function exportarCapaPNG(canvas, { nomeArquivo = 'motion-studio-capa.png' } = {}) {
+  if (!canvas || typeof canvas.toDataURL !== 'function') {
+    throw new Error('Prévia de vídeo não encontrada para gerar a capa.');
+  }
+  const dataUrl = canvas.toDataURL('image/png');
+  const link = document.createElement('a');
+  link.href = dataUrl;
+  link.download = String(nomeArquivo || 'motion-studio-capa.png');
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  return dataUrl;
+}
