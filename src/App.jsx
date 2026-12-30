@@ -18,6 +18,7 @@ import { SeriesPlannerPanel } from './features/studio/SeriesPlannerPanel.jsx';
 import { SmartStudioPanel } from './features/studio/SmartStudioPanel.jsx';
 import { ProductionQualityBar } from './features/studio/ProductionQualityBar.jsx';
 import { StudioDirectionPanel } from './features/studio/StudioDirectionPanel.jsx';
+import { ProjectVersionsPanel } from './features/studio/ProjectVersionsPanel.jsx';
 import {
   listarVideos,
   salvarVideo,
@@ -1789,6 +1790,23 @@ export default function App({ userId } = {}) {
             cenas={cenas}
             personagens={personagensDaHistoria}
             onApplyPreset={atualizadas => atualizarCenasEditadas(atualizadas)}
+            onNotify={setMensagem}
+          />
+
+          <ProjectVersionsPanel
+            userId={userId || ''}
+            titulo={titulo}
+            dadosAtuais={{ titulo, ideia, roteiroProprio, genero, estiloVisual, videoType, aspectRatio, cenas }}
+            onRestaurarDados={d => {
+              if (d.titulo) setTitulo(d.titulo);
+              if (typeof d.ideia === 'string') setIdeia(d.ideia);
+              if (typeof d.roteiroProprio === 'string') setRoteiroProprio(d.roteiroProprio);
+              if (d.genero) setGenero(d.genero);
+              if (d.estiloVisual) setEstiloVisual(d.estiloVisual);
+              if (d.videoType) setVideoType(d.videoType);
+              if (d.aspectRatio) setAspectRatio(d.aspectRatio);
+              if (Array.isArray(d.cenas)) setCenas(d.cenas);
+            }}
             onNotify={setMensagem}
           />
 
