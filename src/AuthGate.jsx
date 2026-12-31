@@ -8,6 +8,7 @@ export default function AuthGate() {
   const [modo, setModo] = useState('entrar');
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
+  const [novaSenha, setNovaSenha] = useState('');
   const [mensagem, setMensagem] = useState('');
   const [enviando, setEnviando] = useState(false);
 
@@ -18,7 +19,11 @@ export default function AuthGate() {
     });
 
     const { data } = supabase.auth.onAuthStateChange(
-      (_evento, novaSessao) => {
+      (evento, novaSessao) => {
+        if (evento === 'PASSWORD_RECOVERY') {
+          setModo('nova_senha');
+          setMensagem('Digite sua nova senha para concluir a recuperação.');
+        }
         setSessao(novaSessao);
         setCarregando(false);
       }
@@ -33,7 +38,24 @@ export default function AuthGate() {
     setMensagem('');
 
     try {
-      if (modo === 'criar') {
+      if (modo === 'recuperar') {
+        const { error } = await supabase.auth.resetPasswordForEmail(
+          email.trim(),
+          { redirectTo: window.location.origin }
+        );
+        if (error) throw error;
+        setMensagem(
+          'Se este e-mail estiver cadastrado, enviamos um link de recuperação. Confira sua caixa de entrada e spam.'
+        );
+      } else if (modo === 'nova_senha') {
+        const { error } = await supabase.auth.updateUser({
+          password: novaSenha
+        });
+        if (error) throw error;
+        setNovaSenha('');
+        setModo('entrar');
+        setMensagem('Senha atualizada com sucesso!');
+      } else if (modo === 'criar') {
         const { data, error } = await supabase.auth.signUp({
           email: email.trim(),
           password: senha
@@ -71,6 +93,34 @@ export default function AuthGate() {
     );
   }
 
+  if (modo === 'nova_senha') {
+    return (
+      <main style={estiloPagina}>
+        <form onSubmit={acessar} style={cartao}>
+          <h1>🎬 Estúdio IA</h1>
+          <h2>Definir nova senha</h2>
+
+          <label>Nova senha</label>
+          <input
+            type="password"
+            required
+            minLength={6}
+            value={novaSenha}
+            onChange={e => setNovaSenha(e.target.value)}
+            style={campo}
+            placeholder="Mínimo de 6 caracteres"
+          />
+
+          <button type="submit" disabled={enviando} style={botao}>
+            {enviando ? 'Salvando...' : 'Salvar nova senha'}
+          </button>
+
+          {mensagem && <p>{mensagem}</p>}
+        </form>
+      </main>
+    );
+  }
+
   if (sessao) {
     return (
       <>
@@ -94,7 +144,11 @@ export default function AuthGate() {
       <form onSubmit={acessar} style={cartao}>
         <h1>🎬 Estúdio IA</h1>
         <h2>
-          {modo === 'entrar' ? 'Entrar na conta' : 'Criar conta'}
+          {modo === 'entrar'
+            ? 'Entrar na conta'
+            : modo === 'criar'
+              ? 'Criar conta'
+              : 'Recuperar senha'}
         </h2>
 
         <label>E-mail</label>
@@ -107,24 +161,43 @@ export default function AuthGate() {
           placeholder="Seu e-mail"
         />
 
-        <label>Senha</label>
-        <input
-          type="password"
-          required
-          minLength={6}
-          value={senha}
-          onChange={e => setSenha(e.target.value)}
-          style={campo}
-          placeholder="Mínimo de 6 caracteres"
-        />
+        {modo !== 'recuperar' && (
+          <>
+            <label>Senha</label>
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={senha}
+              onChange={e => setSenha(e.target.value)}
+              style={campo}
+              placeholder="Mínimo de 6 caracteres"
+            />
+          </>
+        )}
 
         <button type="submit" disabled={enviando} style={botao}>
           {enviando
             ? 'Aguarde...'
             : modo === 'entrar'
               ? 'Entrar'
-              : 'Criar minha conta'}
+              : modo === 'criar'
+                ? 'Criar minha conta'
+                : 'Enviar link de recuperação'}
         </button>
+
+        {modo === 'entrar' && (
+          <button
+            type="button"
+            style={{ ...botaoSecundario, background: 'transparent', border: '1px solid #394565' }}
+            onClick={() => {
+              setModo('recuperar');
+              setMensagem('');
+            }}
+          >
+            Esqueci minha senha
+          </button>
+        )}
 
         <button
           type="button"
@@ -136,7 +209,7 @@ export default function AuthGate() {
         >
           {modo === 'entrar'
             ? 'Ainda não tenho conta'
-            : 'Já tenho uma conta'}
+            : 'Voltar para entrar'}
         </button>
 
         {mensagem && <p>{mensagem}</p>}

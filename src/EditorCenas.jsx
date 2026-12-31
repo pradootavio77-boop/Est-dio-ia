@@ -1,4 +1,12 @@
 import React, { useState } from 'react';
+import {
+  DURACAO_MAXIMA_CENA,
+  DURACAO_MINIMA_CENA,
+  DURACAO_PADRAO_CENA,
+  limitarDuracao,
+  moverItem,
+  normalizarDuracoes
+} from './sceneUtils.js';
 
 export default function EditorCenas({
   cenas = [],
@@ -181,22 +189,11 @@ export default function EditorCenas({
 
     if (destino < 0 || destino >= cenas.length) return;
 
-    const novasCenas = [...cenas];
-    const temporaria = novasCenas[indice];
-
-    novasCenas[indice] = novasCenas[destino];
-    novasCenas[destino] = temporaria;
-
-    onChange(novasCenas);
+    onChange(moverItem(cenas, indice, direcao));
 
     if (onDurationsChange) {
-      const novasDuracoes = [...sceneDurations];
-      const duracaoTemporaria = novasDuracoes[indice];
-
-      novasDuracoes[indice] = novasDuracoes[destino];
-      novasDuracoes[destino] = duracaoTemporaria;
-
-      onDurationsChange(novasDuracoes);
+      const duracoesAtuais = normalizarDuracoes(sceneDurations, cenas.length);
+      onDurationsChange(moverItem(duracoesAtuais, indice, direcao));
     }
   }
 
@@ -211,19 +208,27 @@ export default function EditorCenas({
     onChange(cenas.filter((_, i) => i !== indice));
 
     if (onDurationsChange) {
-      onDurationsChange(
-        sceneDurations.filter((_, i) => i !== indice)
-      );
+      const duracoesAtuais = normalizarDuracoes(sceneDurations, cenas.length);
+      onDurationsChange(duracoesAtuais.filter((_, i) => i !== indice));
     }
   }
 
   function adicionarCena() {
+    const sufixo = typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
     const novaCena = {
-      id: `cena-${Date.now()}`,
+      id: `cena-${sufixo}`,
       name: `Cena ${cenas.length + 1}`,
       description: '',
       dialogue: '',
       action: 'parado',
+      camera: 'zoom_in',
+      transicao: 'fade',
+      legendaCustom: '',
+      notaAudio: '',
+      durationInSeconds: DURACAO_PADRAO_CENA,
       background: '#172554',
       imageData: '',
       imageSource: ''
@@ -232,20 +237,20 @@ export default function EditorCenas({
     onChange([...cenas, novaCena]);
 
     if (onDurationsChange) {
-      onDurationsChange([...sceneDurations, 5]);
+      onDurationsChange(
+        normalizarDuracoes(
+          [...sceneDurations, DURACAO_PADRAO_CENA],
+          cenas.length + 1
+        )
+      );
     }
   }
 
   function alterarDuracao(indice, valor) {
     if (!onDurationsChange) return;
 
-    const novasDuracoes = [...sceneDurations];
-
-    while (novasDuracoes.length < cenas.length) {
-      novasDuracoes.push(5);
-    }
-
-    novasDuracoes[indice] = Math.max(1, Number(valor) || 1);
+    const novasDuracoes = normalizarDuracoes(sceneDurations, cenas.length);
+    novasDuracoes[indice] = limitarDuracao(valor, DURACAO_PADRAO_CENA);
 
     onDurationsChange(novasDuracoes);
   }
@@ -364,6 +369,55 @@ export default function EditorCenas({
             <option value="correr">Correr</option>
             <option value="comemorar">Comemorar</option>
           </select>
+
+          <label>Movimento de câmera</label>
+          <select
+            value={cena.camera || 'zoom_in'}
+            onChange={e =>
+              atualizarCena(indice, 'camera', e.target.value)
+            }
+            style={estilo}
+          >
+            <option value="zoom_in">Aproximar (Zoom in)</option>
+            <option value="zoom_out">Afastar (Zoom out)</option>
+            <option value="pan_esquerda">Deslizar para esquerda</option>
+            <option value="pan_direita">Deslizar para direita</option>
+            <option value="estatico">Câmera parada</option>
+          </select>
+
+          <label>Transição da cena</label>
+          <select
+            value={cena.transicao || 'fade'}
+            onChange={e =>
+              atualizarCena(indice, 'transicao', e.target.value)
+            }
+            style={estilo}
+          >
+            <option value="fade">Fade suave</option>
+            <option value="corte">Corte direto</option>
+            <option value="zoom">Zoom</option>
+          </select>
+
+          <label>Legenda personalizada (opcional — substitui o texto automático no SRT/vídeo)</label>
+          <textarea
+            value={cena.legendaCustom || ''}
+            onChange={e =>
+              atualizarCena(indice, 'legendaCustom', e.target.value)
+            }
+            rows={2}
+            placeholder="Deixe vazio para usar a fala e descrição automaticamente..."
+            style={estilo}
+          />
+
+          <label>Nota de música / efeito sonoro (planejamento)</label>
+          <input
+            value={cena.notaAudio || ''}
+            onChange={e =>
+              atualizarCena(indice, 'notaAudio', e.target.value)
+            }
+            placeholder="Ex.: trilha calma, passos leves, vento..."
+            style={estilo}
+          />
 
           <label>Cor de fundo da cena</label>
           <input
@@ -487,9 +541,9 @@ export default function EditorCenas({
           <label>Duração da cena em segundos</label>
           <input
             type="number"
-            min="1"
-            max="300"
-            value={sceneDurations[indice] || 5}
+            min={DURACAO_MINIMA_CENA}
+            max={DURACAO_MAXIMA_CENA}
+            value={sceneDurations[indice] || DURACAO_PADRAO_CENA}
             onChange={e =>
               alterarDuracao(indice, e.target.value)
             }

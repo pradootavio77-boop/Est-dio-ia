@@ -1,0 +1,80 @@
+# Blueprint SEPARADO para ambiente de TESTES (staging) no Render.
+# NÃO altera o serviço de produção "Opradodigital" (que continua em render.yaml / branch main).
+#
+# Como usar no painel do Render:
+# 1. Criar novo serviço Web Service (ou Blueprint apontando para este arquivo).
+# 2. Manter o nome "estudio-ia-staging" (diferente de "Opradodigital").
+# 3. Branch: integracao/estudio-ia.
+# 4. Preencher manualmente todas as variáveis com "sync: false" usando dados de STAGING.
+#    NÃO copie chaves ou segredos de produção para este serviço.
+# 5. Para o build Docker do frontend (vite.config.js exige as duas primeiras),
+#    configure também VITE_SUPABASE_URL, VITE_SUPABASE_PUBLIC e VITE_VOICE_API_URL.
+#
+# Aviso de custo/capacidade:
+# - plano "free" (512 MB RAM, dorme por inatividade) é suficiente para validar
+#   /api/status, auth, agentes e fila, mas pode ficar limitado para renders 1080p longos.
+# - Não ative planos pagos sem autorização expressa.
+
+services:
+  - type: web
+    name: estudio-ia-staging
+    branch: integracao/estudio-ia
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: ohio
+    healthCheckPath: /api/status
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3000"
+      # === FRONTEND (públicas, incorporadas no build Docker) ===
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_PUBLIC
+        sync: false
+      - key: VITE_VOICE_API_URL
+        sync: false
+      # === BACKEND (usar projeto Supabase de STAGING; nunca copiar produção) ===
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: AI_ENCRYPTION
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: SUPABASE_VIDEO_BUCKET
+        value: videos-finais
+      # === RENDERIZAÇÃO ===
+      - key: REMOTION_BROWSER_EXECUTABLE
+        value: /usr/bin/chromium
+      - key: RENDER_CONCURRENCY
+        value: "1"
+      - key: RENDER_MAX_QUEUE
+        value: "10"
+      - key: MAX_RENDER_TIMEOUT_MS
+        value: "600000"
+      - key: TEMP_MAX_AGE_MS
+        value: "7200000"
+      - key: VIDEO_MAX_AGE_MS
+        value: "604800000"
+      # === OLLAMA OPCIONAL (somente texto/estrutura) ===
+      - key: OLLAMA_BASE_URL
+        sync: false
+      - key: OLLAMA_DEFAULT_MODEL
+        sync: false
+      # === OPCIONAIS (defaults já existem no código) ===
+      # - key: OLLAMA_API_KEY
+      #   sync: false
+      # - key: MAX_AGENT_AI_CALLS
+      #   value: "8"
+      # - key: AGENT_TIMEOUT_MS
+      #   value: "90000"
+      # - key: AGENT_MAX_RETRIES
+      #   value: "2"
+      # - key: OUTPUT_DIR
+      #   value: "./out"
+      # - key: RENDER_WORKER_ID
+      #   value: "staging-worker-1"
