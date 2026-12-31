@@ -5,6 +5,7 @@ import CharacterCreator from './CharacterCreator.jsx';
 import EditorCenas from './EditorCenas.jsx';
 import VideoComposition from './VideoComposition.jsx';
 import AIConnections from './AIConnections.jsx';
+import AgentsPanel from './AgentsPanel.jsx';
 import { supabase } from './supabase.js';
 import { generateStory } from './storyEngine.js';
 import {
@@ -83,7 +84,11 @@ function medirDuracaoAudio(src) {
   });
 }
 
-export default function App() {
+export default function App({ userId } = {}) {
+  const chaveCachePersonagens = userId
+    ? `estudio-personagens:${userId}`
+    : 'estudio-personagens';
+
   const [aba, setAba] = useState('inicio');
   const [personagens, setPersonagens] = useState([]);
   const [personagensSelecionados, setPersonagensSelecionados] = useState([]);
@@ -113,16 +118,17 @@ export default function App() {
 
   useEffect(() => {
     try {
-      const lista = JSON.parse(localStorage.getItem('estudio-personagens') || '[]');
-      setPersonagens(lista);
-      setPersonagensSelecionados(lista.map(p => p.id));
+      const lista = JSON.parse(localStorage.getItem(chaveCachePersonagens) || '[]');
+      const listaSegura = Array.isArray(lista) ? lista : [];
+      setPersonagens(listaSegura);
+      setPersonagensSelecionados(listaSegura.map(p => p.id));
     } catch {
       setPersonagens([]);
       setPersonagensSelecionados([]);
     }
 
     carregarVideos();
-  }, []);
+  }, [chaveCachePersonagens]);
 
   useEffect(() => {
     const novasUrls = {};
@@ -205,7 +211,7 @@ export default function App() {
 
   function atualizarPersonagens(lista) {
     setPersonagens(lista);
-    localStorage.setItem('estudio-personagens', JSON.stringify(lista));
+    localStorage.setItem(chaveCachePersonagens, JSON.stringify(lista));
   }
 
   function salvarPersonagem(personagem) {
@@ -301,7 +307,7 @@ export default function App() {
 
     if (gerandoRoteiro) return;
 
-    const provedoresComOpcaoGratuita = ['gemini', 'openrouter', 'groq'];
+    const provedoresComOpcaoGratuita = ['gemini', 'openrouter', 'groq', 'ollama'];
     const modeloEscolhido =
       provedorIA === 'openrouter'
         ? localStorage.getItem('estudio-modelo-openrouter') || 'openrouter/free'
@@ -427,7 +433,8 @@ export default function App() {
         groq: 'Groq',
         mistral: 'Mistral AI',
         deepseek: 'DeepSeek',
-        xai: 'xAI (Grok)'
+        xai: 'xAI (Grok)',
+        ollama: 'Ollama (servidor próprio)'
       };
 
       const nomeProvedor =
@@ -668,34 +675,82 @@ export default function App() {
       const baseRender = VOICE_API_URL || window.location.origin;
       const { data: sessaoRender } = await supabase.auth.getSession();
       const tokenRender = sessaoRender?.session?.access_token || '';
+      const headersRender = {
+        'Content-Type': 'application/json',
+        ...(tokenRender ? { Authorization: `Bearer ${tokenRender}` } : {})
+      };
+      const payloadRender = {
+        title: titulo,
+        background: fundo,
+        durationInSeconds: duracaoCalculada,
+        characters: personagensDaHistoria,
+        scenes: cenas,
+        sceneDurations,
+        audioClips
+      };
 
-      const resposta = await fetch(`${baseRender}/api/render`, {
+      let relativeVideoUrl = '';
+
+      // Tenta primeiro a fila assíncrona com progresso para evitar timeout HTTP
+      const respJob = await fetch(`${baseRender}/api/render/jobs`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(tokenRender ? { Authorization: `Bearer ${tokenRender}` } : {})
-        },
-        body: JSON.stringify({
-          title: titulo,
-          background: fundo,
-          durationInSeconds: duracaoCalculada,
-          characters: personagensDaHistoria,
-          scenes: cenas,
-          sceneDurations,
-          audioClips
-        })
+        headers: headersRender,
+        body: JSON.stringify(payloadRender)
       });
 
-      const dados = await resposta.json();
+      if (respJob.status === 404) {
+        // Fallback compatível com servidores anteriores
+        const resposta = await fetch(`${baseRender}/api/render`, {
+          method: 'POST',
+          headers: headersRender,
+          body: JSON.stringify(payloadRender)
+        });
+        const dados = await resposta.json();
+        if (!resposta.ok || !dados.sucesso) {
+          throw new Error(dados.mensagem || 'Erro ao gerar vídeo no servidor.');
+        }
+        relativeVideoUrl = dados.videoUrl;
+      } else {
+        const dadosJob = await respJob.json();
+        if (!respJob.ok || !dadosJob.sucesso || !dadosJob.job?.id) {
+          throw new Error(dadosJob.mensagem || 'Erro ao enfileirar renderização no servidor.');
+        }
 
-      if (!resposta.ok || !dados.sucesso) {
-        throw new Error(
-          dados.mensagem || 'Erro ao gerar vídeo no servidor.'
-        );
+        const jobId = dadosJob.job.id;
+        setMensagem('Vídeo na fila de renderização do servidor...');
+
+        const inicioPoll = Date.now();
+        while (Date.now() - inicioPoll < 12 * 60 * 1000) {
+          await new Promise(resolve => setTimeout(resolve, 2000));
+
+          const respStatus = await fetch(`${baseRender}/api/render/jobs/${encodeURIComponent(jobId)}`, {
+            headers: tokenRender ? { Authorization: `Bearer ${tokenRender}` } : {}
+          });
+          const dadosStatus = await respStatus.json();
+          if (!respStatus.ok || !dadosStatus.sucesso || !dadosStatus.job) {
+            throw new Error(dadosStatus.mensagem || 'Falha ao consultar progresso da renderização.');
+          }
+
+          const { status, progresso, videoUrl: urlJob, erro } = dadosStatus.job;
+          if (status === 'em_fila') {
+            setMensagem('Aguardando vez na fila de renderização do servidor...');
+          } else if (status === 'renderizando') {
+            setMensagem(`Renderizando no servidor: ${progresso || 0}%`);
+          } else if (status === 'concluido' && urlJob) {
+            relativeVideoUrl = urlJob;
+            break;
+          } else if (status === 'erro') {
+            throw new Error(erro || 'O servidor não conseguiu concluir a renderização.');
+          }
+        }
+
+        if (!relativeVideoUrl) {
+          throw new Error('Tempo de espera esgotado acompanhando a renderização no servidor.');
+        }
       }
 
       const urlCompleta = new URL(
-        dados.videoUrl,
+        relativeVideoUrl,
         `${baseRender}/`
       ).href;
 
@@ -708,6 +763,41 @@ export default function App() {
       );
     } finally {
       setGerando(false);
+    }
+  }
+
+  async function baixarLegendasProjeto() {
+    if (!cenas.length) {
+      setMensagem('Crie uma história primeiro para gerar legendas.');
+      return;
+    }
+
+    if (!VOICE_API_URL) {
+      setMensagem('Configure VITE_VOICE_API_URL para gerar legendas SRT.');
+      return;
+    }
+
+    try {
+      const resp = await fetch(`${VOICE_API_URL}/api/legendas`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scenes: cenas, sceneDurations })
+      });
+      const dados = await resp.json();
+      if (!resp.ok || !dados.sucesso || !dados.srt) {
+        throw new Error(dados.mensagem || 'Não foi possível gerar as legendas.');
+      }
+
+      const blob = new Blob([dados.srt], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(titulo || 'legendas').replace(/\s+/g, '-')}.srt`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setMensagem(`Legendas SRT geradas (${dados.blocos?.length || 0} blocos)!`);
+    } catch (erro) {
+      setMensagem(`Erro ao gerar legendas: ${erro.message}`);
     }
   }
 
@@ -778,6 +868,7 @@ export default function App() {
           ['projeto', 'Criar história'],
           ['editor', '✏️ Editar cenas'],
           ['previa', 'Prévia do vídeo'],
+          ['agentes', '🤖 Equipe IA'],
           ['videos', '📁 Meus vídeos'],
           ['conexoes', '🔌 Conexões de IA']
         ].map(([id, nome]) => (
@@ -809,6 +900,36 @@ export default function App() {
       )}
 
       {aba === 'conexoes' && <AIConnections />}
+
+      {aba === 'agentes' && (
+        <AgentsPanel
+          titulo={titulo}
+          ideia={ideia}
+          roteiroProprio={roteiroProprio}
+          genero={genero}
+          quantidadeCenas={quantidadeCenas}
+          provedorIA={provedorIA}
+          voz={voz}
+          personagens={personagensDaHistoria}
+          cenas={cenas}
+          sceneDurations={sceneDurations}
+          onAplicarResultado={res => {
+            if (Array.isArray(res.scenes) && res.scenes.length) {
+              const duracoes = Array.isArray(res.sceneDurations) && res.sceneDurations.length === res.scenes.length
+                ? res.sceneDurations
+                : res.scenes.map(c => Math.max(1, Number(c.durationInSeconds) || DURACAO_MINIMA_CENA));
+              setTitulo(res.title || titulo);
+              setCenas(res.scenes);
+              setSceneDurations(duracoes);
+              setDuracao(duracoes.reduce((a, b) => a + b, 0));
+              setAudioClips([]);
+              setVideoUrl('');
+              setAba('editor');
+              setMensagem(`✅ Direção da equipe aplicada (${res.scenes.length} cenas). Revise e gere a narração.`);
+            }
+          }}
+        />
+      )}
 
       {aba === 'inicio' && (
         <section style={{ textAlign: 'center' }}>
@@ -950,6 +1071,7 @@ export default function App() {
               <option value="gemini">Gemini (opção gratuita com limites)</option>
               <option value="openrouter">OpenRouter (opção gratuita / vários modelos)</option>
               <option value="groq">Groq (opção gratuita com limites)</option>
+              <option value="ollama">Ollama (servidor próprio — modelos abertos de texto)</option>
               <option value="anthropic">Claude — Anthropic (pago)</option>
               <option value="openai">OpenAI — GPT (pago)</option>
               <option value="mistral">Mistral AI (consulte plano)</option>
@@ -1001,7 +1123,10 @@ export default function App() {
               'Ficção científica',
               'Terror',
               'Infantil',
-              'Ação'
+              'Ação',
+              'Documentário',
+              'Publicidade',
+              'Educativo'
             ].map(x => (
               <option key={x}>{x}</option>
             ))}
@@ -1172,16 +1297,32 @@ export default function App() {
           {cenas.length === 0 ? (
             <p>Crie uma história primeiro para assistir à prévia.</p>
           ) : (
-            <Player
-              component={VideoComposition}
-              inputProps={propsPrevia}
-              durationInFrames={duracaoPreviaFrames}
-              compositionWidth={1920}
-              compositionHeight={1080}
-              fps={FPS}
-              controls
-              style={{ width: '100%', maxWidth: '100%' }}
-            />
+            <>
+              <Player
+                component={VideoComposition}
+                inputProps={propsPrevia}
+                durationInFrames={duracaoPreviaFrames}
+                compositionWidth={1920}
+                compositionHeight={1080}
+                fps={FPS}
+                controls
+                style={{ width: '100%', maxWidth: '100%' }}
+              />
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>
+                <button
+                  style={{ ...buttonStyle, background: '#0e7490' }}
+                  onClick={baixarLegendasProjeto}
+                >
+                  ⬇️ Baixar legendas SRT
+                </button>
+                <button
+                  style={{ ...buttonStyle, background: '#303c5c' }}
+                  onClick={() => setAba('agentes')}
+                >
+                  🛡️ Revisar com Guardião / 12 Agentes
+                </button>
+              </div>
+            </>
           )}
 
           {videoUrl && (
