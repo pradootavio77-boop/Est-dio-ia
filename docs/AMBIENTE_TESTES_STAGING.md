@@ -138,3 +138,84 @@ Este guia reúne as evidências coletadas em modo somente leitura e os passos se
 - Após criar `estudio-ia-staging` no painel do Render (plano `free`, sem custos), validar:
   `GET https://<staging>.onrender.com/api/status` → `versao: "2.1.0"`, `totalAgentes: 12`, `corsRestrito: true`, `runtime.ffmpegDisponivel: true`, `runtime.chromiumDisponivel: true`.
 - Lembrete: plano `free` (512 MB RAM, dorme por inatividade) é suficiente para validar status, auth, agentes e fila, mas pode ser limitado para renders 1080p longos. Não ativar plano pago sem autorização.
+
+---
+
+## Atualização — Preparação Staging para `motion-studio/evolucao` (2026-12-28)
+
+Alinhamento local do ambiente de staging à branch `motion-studio/evolucao` (commit base `22aa13e22bd3f2709c9728e753a552932a15d39c`), **sem push, merge, deploy, SQL em produção ou contratação de serviços pagos**.
+
+### 1. Problemas encontrados na auditoria
+- `render.staging.yaml` apontava para a branch antiga `integracao/estudio-ia` em vez de `motion-studio/evolucao`.
+- `render.staging.yaml` e `.env.example` não documentavam as variáveis novas das Fases 3–5 (`RENDER_WORKERS`, `RENDER_QUOTA_DAILY_TOTAL`, `RENDER_QUOTA_DAILY_3D`, `PIPER_BIN`, `PIPER_MODEL`).
+- `SUPABASE_VIDEO_BUCKET=videos-finais` coincide em nome com produção: **o isolamento real depende obrigatoriamente de criar um projeto Supabase separado (`estudio-ia-staging`)** e preencher `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` exclusivos.
+- O plano `free` do Render (512 MB RAM) é suficiente para validar `/api/status`, autenticação, agentes, fila, cotas e fallback de IA/TTS, mas **não garante renders 1080p 3D WebGL (`gl: 'swangle'`)** — que exigem >= 2 GB RAM (ou worker dedicado local/externo).
+
+### 2. Correções locais aplicadas
+- `render.staging.yaml`: atualizado para `branch: motion-studio/evolucao`, adicionadas `RENDER_WORKERS: "1"`, `RENDER_QUOTA_DAILY_TOTAL: "60"`, `RENDER_QUOTA_DAILY_3D: "12"` e `PIPER_BIN`/`PIPER_MODEL` opcionais (comentadas), preservando `sync: false` em todos os segredos e `render.yaml` (`Opradodigital`, `main`) intacto.
+- `.env.example`: documentadas as mesmas variáveis das Fases 3–5 (sem valores reais).
+- `tests/staging-config.test.js`: 4 testes automatizados validando isolamento entre `render.staging.yaml` e `render.yaml`, ausência de segredos/URLs de produção, `Dockerfile`, `vercel.json` e `.env.example`.
+
+### 3. Variáveis necessárias no staging (sem valores secretos)
+- **Render staging (`estudio-ia-staging`):** `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AI_ENCRYPTION`, `ALLOWED_ORIGINS` (URL exata do Preview Vercel), `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLIC`, `VITE_VOICE_API_URL` (URL do próprio `estudio-ia-staging`), `RENDER_WORKERS`, `RENDER_QUOTA_DAILY_TOTAL`, `RENDER_QUOTA_DAILY_3D` e opcionais `OLLAMA_BASE_URL`, `OLLAMA_DEFAULT_MODEL`, `PIPER_BIN`, `PIPER_MODEL`.
+- **Vercel Preview (staging):** somente públicas — `VITE_SUPABASE_URL` (staging), `VITE_SUPABASE_PUBLIC` (anon key de staging) e `VITE_VOICE_API_URL` (`https://<estudio-ia-staging>.onrender.com`). **Nunca colocar `SUPABASE_SERVICE_ROLE_KEY` ou `AI_ENCRYPTION` na Vercel.**
+
+### 4. Como publicar o staging futuramente (quando autorizado)
+1. Criar projeto gratuito separado `estudio-ia-staging` no Supabase e aplicar `supabase/schema.sql` **apenas nesse projeto**.
+2. Autorizar `git push` da branch `motion-studio/evolucao` para o GitHub.
+3. Criar o serviço Web Service `estudio-ia-staging` no Render apontando para `render.staging.yaml` (branch `motion-studio/evolucao`, plano `free`) e preencher as variáveis `sync: false`.
+4. Limpar projetos duplicados na Vercel (manter 1 principal) e configurar as 3 variáveis `VITE_*` apenas no escopo **Preview**.
+5. Validar `GET /api/status` (`versao: "2.1.0"`, `runtime.ffmpegDisponivel: true`, `runtime.chromiumDisponivel: true`, `corsRestrito: true`), login com duas contas de teste, RLS, EdgeTTS PT-BR, fallback IA/TTS e exclusão na biblioteca.
+6. Manter o Worker Cloudflare `pradodigital` desconectado/inativo até que seja autorizada a correção com Build Variables.
+
+---
+
+## Roteiro Completo de Infraestrutura Real de Staging (2026-12-28)
+
+Baseado no commit local `d0b791cbd84ab52d4d2fffea9be61b7a123ee497` (`motion-studio/evolucao`). **Nenhum projeto, serviço, SQL ou deploy foi executado.**
+
+### 1. Supabase Exclusivo de Staging (somente no novo projeto!)
+- **Criar projeto gratuito separado:** nome sugerido `estudio-ia-staging` (nunca usar o projeto de produção `odjgaosbuuykqnsveiup` nem Branching pago).
+- **Aplicar `supabase/schema.sql` manualmente no SQL Editor DO PROJETO DE STAGING** (conferir o Project Ref no topo antes de rodar). O schema cria:
+  - **6 tabelas com RLS habilitado:**
+    1. `public.personagens` (`select/insert/update/delete_own`)
+    2. `public.projetos` (`select/insert/update/delete_own`)
+    3. `public.ai_connections` (**RLS sem políticas de cliente** — leitura/escrita apenas via `service_role` no backend para proteger chaves cifradas)
+    4. `public.agent_runs` (`select_own`)
+    5. `public.render_jobs` (`select_own`)
+    6. `public.videos_finais` (`select_own`)
+  - **3 funções/RPCs:** `estudio_definir_atualizado_em()`, `claim_render_job(...)` e `complete_render_job(...)` (uso restrito a `service_role`).
+  - **Storage privado:** bucket `videos-finais` (`public: false`, limite `2147483648` bytes / 2 GB, MIME `video/mp4`) com política `videos_finais_storage_select_own` filtrando por `(storage.foldername(name))[1] = auth.uid()::text`.
+- **Autenticação (Auth):** habilitar provedor `Email`, definir **Site URL** para a URL de Preview da Vercel e cadastrar 2 contas de teste distintas (A e B) para validar isolamento entre usuários.
+- **Segurança:** gerar uma chave `AI_ENCRYPTION` **nova** (64 hex chars / 32 bytes) só para staging — nunca reutilizar a de produção.
+
+### 2. Render — `render.staging.yaml` (Gratuito vs Pago)
+- **Revisado e pronto:** `name: estudio-ia-staging`, `branch: motion-studio/evolucao`, `runtime: docker`, `dockerfilePath: ./Dockerfile`, `healthCheckPath: /api/status`, `PORT: "3000"`, `REMOTION_BROWSER_EXECUTABLE: /usr/bin/chromium`, `RENDER_WORKERS: "1"`, `RENDER_QUOTA_DAILY_TOTAL: "60"`, `RENDER_QUOTA_DAILY_3D: "12"`.
+- **O que funciona no plano gratuito (`plan: free`, 512 MB RAM):**
+  - `/api/status`, login/auth, RLS, agentes, fila, cotas HTTP `429`, `PATCH`/`DELETE` da biblioteca, fallback de IA (`POST /api/organizar-roteiro`) e fallback de TTS (`POST /api/voz`).
+- **O que exigiria plano pago (`>= 2 GB RAM`):**
+  - Renderizações 1080p longas e especialmente **3D WebGL (`gl: 'swangle'`)**, que consomem mais RAM/CPU e podem sofrer OOM no limite de 512 MB.
+  - Operação 24/7 sem hibernação (cold start) e disco persistente para vídeos temporários.
+  - Escala sustentada acima de ~60 vídeos/dia com múltiplos workers.
+
+### 3. Vercel — Ambiente Preview (Frontend)
+- Configurar **apenas no escopo `Preview`** (nunca sobrescrever `Production`):
+  - `VITE_SUPABASE_URL` → URL do projeto **`estudio-ia-staging`** (conferir que o Project Ref é diferente de produção).
+  - `VITE_SUPABASE_PUBLIC` → chave `anon` pública de **`estudio-ia-staging`**.
+  - `VITE_VOICE_API_URL` → `https://<estudio-ia-staging>.onrender.com`.
+- **Nunca adicionar na Vercel:** `SUPABASE_SERVICE_ROLE_KEY`, `AI_ENCRYPTION` ou chaves de provedores de IA.
+- Conferir no painel que **somente 1 projeto principal** está ligado ao repositório (evita estourar limite diário com os 23 projetos duplicados).
+
+### 4. Checklist de Segurança e Riscos de Configuração Incorreta
+- **Risco crítico 1:** copiar `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` de produção para staging → expõe dados reais e mistura vídeos no mesmo bucket `videos-finais`.
+- **Risco crítico 2:** deixar `ALLOWED_ORIGINS` vazio em staging → abre CORS (`*`). Preencher com a URL exata do Preview da Vercel.
+- **Risco crítico 3:** colocar `VITE_VOICE_API_URL` apontando para `opradodigital.onrender.com` → frontend staging chamaria o backend antigo v2.0.0 de produção.
+- **Risco crítico 4:** incluir chaves pagas de IA nos testes → usar somente chaves gratuitas/BYOK ou Ollama local (`permitirPagos: false` já é padrão em `POST /api/organizar-roteiro`).
+
+### 5. Sequência Exata para Ativar o Staging com Segurança (após autorização)
+1. **Supabase:** criar projeto gratuito `estudio-ia-staging` → conferir Project Ref → rodar `supabase/schema.sql` **somente lá** → criar contas de teste A e B.
+2. **GitHub:** autorizar `git push origin motion-studio/evolucao`.
+3. **Render:** criar Web Service `estudio-ia-staging` (branch `motion-studio/evolucao`, `render.staging.yaml`, `plan: free`) → preencher variáveis `sync: false` exclusivas de staging → gerar nova `AI_ENCRYPTION`.
+4. **Vercel:** limpar duplicados → definir `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLIC` e `VITE_VOICE_API_URL` no escopo **Preview** apontando para staging.
+5. **Render (`ALLOWED_ORIGINS`):** atualizar com a URL final do Preview Vercel.
+6. **Validação real:** testar `GET /api/status` (`versao: "2.1.0"`, `ffmpegDisponivel: true`, `chromiumDisponivel: true`, `corsRestrito: true`), login A/B, RLS, biblioteca (`GET`/`PATCH`/`DELETE`), EdgeTTS PT-BR, fallback IA/TTS e responsividade no celular físico.

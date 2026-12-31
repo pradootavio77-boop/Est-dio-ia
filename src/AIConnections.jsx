@@ -335,7 +335,7 @@ export default function AIConnections() {
       </p>
 
       <section style={{
-        background: '#18223b',
+        background: '#0d0d0d',
         border: '1px solid #394565',
         borderRadius: 14,
         padding: 18,
@@ -433,7 +433,7 @@ export default function AIConnections() {
               <div
                 key={info.id}
                 style={{
-                  background: '#18223b',
+                  background: '#0d0d0d',
                   border: `1px solid ${conectadoEfetivo ? '#2f855a' : '#394565'}`,
                   borderRadius: 12,
                   padding: 15,
@@ -538,7 +538,7 @@ export default function AIConnections() {
 
       {conexaoPorId('openrouter') && (
         <section style={{
-          background: '#18223b',
+          background: '#0d0d0d',
           border: '1px solid #394565',
           borderRadius: 14,
           padding: 18,

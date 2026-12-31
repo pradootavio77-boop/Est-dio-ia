@@ -1,0 +1,64 @@
+name: Validacao completa MOTION STUDIO
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Testes automatizados e render real
+    runs-on: ubuntu-latest
+    container:
+      image: node:22-bookworm-slim
+    timeout-minutes: 40
+
+    steps:
+      - name: Instalar Chromium e FFmpeg
+        run: |
+          apt-get update
+          apt-get install -y git \
+            chromium \
+            ffmpeg \
+            fonts-liberation \
+            libnss3 \
+            libatk1.0-0 \
+            libatk-bridge2.0-0 \
+            libx11-xcb1 \
+            libxcomposite1 \
+            libxdamage1 \
+            libxrandr2 \
+            libgbm1 \
+            libasound2 \
+            libgtk-3-0
+          rm -rf /var/lib/apt/lists/*
+
+      - name: Baixar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Instalar dependencias
+        run: npm ci --legacy-peer-deps
+
+      - name: Verificar Chromium e FFmpeg
+        run: |
+          chromium --version
+          ffmpeg -version
+          ffprobe -version
+
+      - name: Executar suite automatizada
+        run: npm test
+
+      - name: Executar E2E com Chromium real
+        env:
+          E2E_RENDER: '1'
+          REMOTION_BROWSER_EXECUTABLE: /usr/bin/chromium
+        run: node --test tests/render-e2e.test.js
+
+      - name: Verificar build
+        run: npm run verify:build

@@ -48,11 +48,12 @@ try {
     throw new Error('index.html não referencia o bundle principal da aplicação.');
   }
   const principal = scripts.find(item => /index-[^"]+\.js$/.test(item.nome));
-  if (!principal || principal.conteudo.length < 500000) {
-    throw new Error('Bundle principal ausente ou menor que o esperado para a aplicação.');
+  const totalJsBytes = scripts.reduce((acc, item) => acc + item.conteudo.length, 0);
+  if (!principal || principal.conteudo.length < 20000 || totalJsBytes < 500000) {
+    throw new Error('Bundle principal ausente ou tamanho total JS menor que o esperado para a aplicação.');
   }
 
-  console.log(`Build verificado: ${principal.nome} (${principal.conteudo.length} bytes), aplicação e marcadores presentes.`);
+  console.log(`Build verificado: ${principal.nome} (${principal.conteudo.length} bytes; total JS ${totalJsBytes} bytes em ${scripts.length} chunks), aplicação e marcadores presentes.`);
 } finally {
   await rm(outDir, { recursive: true, force: true });
 }

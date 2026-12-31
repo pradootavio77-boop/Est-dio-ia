@@ -720,3 +720,112 @@ export async function executarTextoComProvedor({
     }
   };
 }
+
+export const PROVEDORES_GRATUITOS_ORDEM = ['gemini', 'groq', 'openrouter', 'ollama'];
+
+const PROVEDORES_PAGO_EXPLICITO = new Set(['anthropic', 'openai', 'mistral', 'deepseek', 'xai']);
+
+export function ehErroRecuperavelFallback(erro) {
+  if (!erro) return false;
+  const status = Number(erro.status || erro.detalhes?.error?.code || 0);
+  if ([408, 429, 500, 502, 503, 504].includes(status)) return true;
+  const msg = String(erro.message || '').toLowerCase();
+  if (/429|rate.?limit|quota|exhausted|timeout|timed.?out|overload|502|503|504|bad gateway|unavailable|fetch failed|econnrefused/.test(msg)) {
+    return true;
+  }
+  if (erro.name === 'AbortError' || erro.code === 'ETIMEDOUT' || erro.code === 'ECONNREFUSED') {
+    return true;
+  }
+  return false;
+}
+
+function modeloGratuitoSeguro(provedorId, modeloSolicitado, permitirPagos) {
+  if (provedorId !== 'openrouter') return modeloSolicitado || undefined;
+  const m = String(modeloSolicitado || '').trim();
+  if (permitirPagos && m) return m;
+  if (m && (m === 'openrouter/free' || m.endsWith(':free'))) return m;
+  return 'openrouter/free';
+}
+
+/**
+ * Executa geração de texto com rotação automática entre provedores gratuitos/BYOK:
+ * Gemini → Groq → OpenRouter (:free) → Ollama → fallback local opcional.
+ * Nunca aciona provedores pagos (nem modelos pagos do OpenRouter) sem permitirPagos=true.
+ */
+export async function executarTextoComFallback({
+  provedorPreferido = 'gemini',
+  chavesPorProvedor = {},
+  modelosPorProvedor = {},
+  permitirPagos = false,
+  instrucao,
+  systemPrompt = '',
+  formatoJson = false,
+  executor = executarTextoComProvedor,
+  fallbackLocal = null
+} = {}) {
+  const ordemBruta = [
+    provedorPreferido,
+    ...PROVEDORES_GRATUITOS_ORDEM
+  ].filter(Boolean);
+
+  const candidatos = [];
+  for (const id of ordemBruta) {
+    if (candidatos.includes(id)) continue;
+    if (!PROVEDORES_MAP[id]) continue;
+    if (PROVEDORES_PAGO_EXPLICITO.has(id) && !permitirPagos) continue;
+    const temChave = Boolean(chavesPorProvedor?.[id]);
+    const ehOllama = id === 'ollama';
+    if (!temChave && !ehOllama) continue;
+    candidatos.push(id);
+  }
+
+  const tentativas = [];
+  for (let i = 0; i < candidatos.length; i += 1) {
+    const id = candidatos[i];
+    const apiKey = chavesPorProvedor?.[id] || '';
+    const modelo = modeloGratuitoSeguro(id, modelosPorProvedor?.[id], permitirPagos);
+
+    try {
+      const resultado = await executor({
+        provedor: id,
+        apiKey,
+        modelo,
+        instrucao,
+        systemPrompt,
+        formatoJson
+      });
+      return {
+        ...resultado,
+        provedor: resultado.provedor || id,
+        fallbackUsado: i > 0 || id !== provedorPreferido,
+        tentativas
+      };
+    } catch (erro) {
+      tentativas.push({
+        provedor: id,
+        modelo: modelo || null,
+        status: Number(erro?.status || 0) || null,
+        erro: String(erro?.message || erro)
+      });
+      if (!ehErroRecuperavelFallback(erro)) {
+        break;
+      }
+    }
+  }
+
+  if (typeof fallbackLocal === 'function') {
+    const local = await fallbackLocal({ instrucao, systemPrompt, formatoJson, tentativas });
+    return {
+      ...local,
+      provedor: local?.provedor || 'local',
+      fallbackUsado: true,
+      tentativas
+    };
+  }
+
+  const resumo = tentativas.map(t => `${t.provedor}: ${t.erro}`).join(' | ') || 'nenhum provedor gratuito configurado';
+  const erroFinal = new Error(`Todos os provedores de IA falharam (${resumo}).`);
+  erroFinal.status = 502;
+  erroFinal.tentativas = tentativas;
+  throw erroFinal;
+}

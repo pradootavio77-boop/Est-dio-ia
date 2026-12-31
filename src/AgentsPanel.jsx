@@ -38,8 +38,8 @@ export default function AgentsPanel({
   const [erro, setErro] = useState(false);
 
   const card = {
-    background: '#18223b',
-    border: '1px solid #394565',
+    background: '#0d0d0d',
+    border: '1px solid #262626',
     borderRadius: 12,
     padding: 16,
     marginBottom: 14
@@ -63,7 +63,7 @@ export default function AgentsPanel({
   async function carregarCatalogo() {
     if (!API_URL) {
       setErro(true);
-      setMensagem('Configure VITE_VOICE_API_URL para conectar à equipe dos 12 agentes.');
+      setMensagem('Backend não conectado: defina VITE_VOICE_API_URL na Vercel com a URL do servidor Node/FFmpeg e faça redeploy.');
       return;
     }
 
@@ -264,7 +264,7 @@ export default function AgentsPanel({
             Ignorados neste pedido: {plano.agentesIgnorados.length ? plano.agentesIgnorados.join(', ') : 'nenhum'}
           </p>
           {plano.resumoOndas?.map(onda => (
-            <div key={onda.onda} style={{ marginTop: 8, padding: 10, background: '#101a35', borderRadius: 8 }}>
+            <div key={onda.onda} style={{ marginTop: 8, padding: 10, background: '#141414', borderRadius: 8 }}>
               <strong>Onda {onda.onda} {onda.paralelo ? '(paralela)' : '(sequencial)'}:</strong>{' '}
               {onda.agentes.map(a => a.nome).join(' • ')}
             </div>
@@ -283,7 +283,7 @@ export default function AgentsPanel({
           </p>
 
           {guardiao && (
-            <div style={{ padding: 12, background: '#101a35', borderRadius: 8, marginBottom: 12 }}>
+            <div style={{ padding: 12, background: '#141414', borderRadius: 8, marginBottom: 12 }}>
               <strong>🛡️ Guardião: nota {guardiao.pontuacao}/100 ({guardiao.aprovado ? 'Aprovado' : 'Atenção'})</strong>
               {guardiao.erros?.map((er, idx) => (
                 <p key={`e-${idx}`} style={{ color: '#fca5a5', margin: '4px 0' }}>• Erro: {er}</p>
@@ -323,7 +323,7 @@ export default function AgentsPanel({
 
           <div style={{ display: 'grid', gap: 8 }}>
             {resultado.etapas?.map(et => (
-              <div key={et.agenteId} style={{ background: '#101a35', padding: 10, borderRadius: 8 }}>
+              <div key={et.agenteId} style={{ background: '#141414', padding: 10, borderRadius: 8 }}>
                 <strong>{et.nome}</strong> ({et.modo} • {et.tentativas}x • {et.duracaoMs} ms){' '}
                 <span style={{ color: et.status === 'concluido' ? '#86efac' : '#fca5a5' }}>
                   [{et.status}]

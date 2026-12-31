@@ -18,6 +18,32 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     plugins: [react()],
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor-three',
+                test: /[\\/]node_modules[\\/]three[\\/]/
+              },
+              {
+                name: 'vendor-remotion',
+                test: /[\\/]node_modules[\\/](remotion|@remotion)[\\/]/
+              },
+              {
+                name: 'vendor-supabase',
+                test: /[\\/]node_modules[\\/]@supabase[\\/]/
+              },
+              {
+                name: 'vendor-react',
+                test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/
+              }
+            ]
+          }
+        }
+      }
+    },
     server: {
       host: '0.0.0.0',
       port: 5173

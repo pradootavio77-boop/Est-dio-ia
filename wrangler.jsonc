@@ -1,0 +1,14 @@
+// Configuração de assets estáticos SPA para Cloudflare Workers (pradodigital).
+// IMPORTANTE: configure como BUILD VARIABLES no painel da Cloudflare (nunca segredos):
+//   - VITE_SUPABASE_URL
+//   - VITE_SUPABASE_PUBLIC
+//   - VITE_VOICE_API_URL
+// As chamadas /api/* são atendidas diretamente pelo backend no Render (VITE_VOICE_API_URL).
+{
+  "name": "pradodigital",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}
