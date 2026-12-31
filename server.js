@@ -709,7 +709,14 @@ app.post(
         ? personagens.map(p => ({
             nome: p.name || 'Personagem',
             descricao: p.description || '',
-            estilo: p.style || ''
+            estilo: p.style || '',
+            porte: p.bodyType || '',
+            rosto: p.face || '',
+            cabelo: [p.hair, p.hairDetail].filter(Boolean).join(' — '),
+            figurino: [p.outfit, p.outfitDetail].filter(Boolean).join(' — '),
+            acessorios: p.accessories || '',
+            personalidade: p.personality || '',
+            paleta: Array.isArray(p.palette) ? p.palette : []
           }))
         : [];
 
